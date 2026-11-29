@@ -213,7 +213,8 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                 safeFps,
                 options.ObserverLatitudeDegrees,
                 options.TargetAltitudeDegrees,
-                options.TargetAzimuthDegrees);
+                options.TargetAzimuthDegrees,
+                isMirrorInverted: options.FlipHorizontalX ^ options.FlipVerticalY);
             double? pivX = (applyCropToOutput && options.EnableCropping) ? null : detection.CentroidX;
             double? pivY = (applyCropToOutput && options.EnableCropping) ? null : detection.CentroidY;
             work = FieldDerotationEngine.ApplyDerotation(work, angle, pivX, pivY);
@@ -1875,7 +1876,8 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                 safeFps,
                 options.ObserverLatitudeDegrees,
                 options.TargetAltitudeDegrees,
-                options.TargetAzimuthDegrees);
+                options.TargetAzimuthDegrees,
+                isMirrorInverted: options.FlipHorizontalX ^ options.FlipVerticalY);
             bool alreadyCentered = options.EnableCropping || (options.CentreObjectInFrame && options.StabilisationMode == StabilisationMode.ObjectPlanetary);
             double? pivX = alreadyCentered ? null : det.CentroidX;
             double? pivY = alreadyCentered ? null : det.CentroidY;

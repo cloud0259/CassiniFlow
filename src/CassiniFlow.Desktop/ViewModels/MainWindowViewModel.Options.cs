@@ -275,6 +275,14 @@ public partial class MainWindowViewModel
 
         OnPropertyChanged(nameof(IsWorkflowLiveStacking));
         OnPropertyChanged(nameof(IsFileWorkflowMode));
+        OnPropertyChanged(nameof(ActiveViewerTitle));
+        OnPropertyChanged(nameof(ActiveFrameDimensionsText));
+        OnPropertyChanged(nameof(CanRemoveSelectedFile));
+        OnPropertyChanged(nameof(CanClearAllFiles));
+        OnPropertyChanged(nameof(CanNavigatePreviewFrames));
+        OnPropertyChanged(nameof(CanStartFileProcessing));
+        OnPropertyChanged(nameof(CanToggleConnectCamera));
+        ClearHoverPixelReadout();
         OnPropertyChanged(nameof(Section1Title));
         OnPropertyChanged(nameof(Section5Title));
         OnPropertyChanged(nameof(IsSection1Visible));
@@ -922,6 +930,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     public void SetWorkflowMode(string mode)
     {
+        if (!CanSwitchWorkflowMode) return;
         switch (mode.ToLowerInvariant())
         {
             case "prep":

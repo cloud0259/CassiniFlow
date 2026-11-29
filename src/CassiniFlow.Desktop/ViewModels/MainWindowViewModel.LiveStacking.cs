@@ -30,6 +30,7 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSelectedCameraLocalVideo))]
     [NotifyPropertyChangedFor(nameof(IsSelectedCameraHardware))]
+    [NotifyPropertyChangedFor(nameof(CanToggleConnectCamera))]
     private CameraDeviceInfo? _selectedCamera;
     [ObservableProperty] private bool _showSimulatedCameras = false;
     [ObservableProperty] private bool _liveAutoReconnectCamera = true;
@@ -38,6 +39,7 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectCameraButtonText))]
     [NotifyPropertyChangedFor(nameof(CanStartLiveStacking))]
+    [NotifyPropertyChangedFor(nameof(CanToggleConnectCamera))]
     private bool _isLiveCameraConnected;
 
     public bool IsSelectedCameraLocalVideo => SelectedCamera?.IsLocalVideo == true;
@@ -201,6 +203,10 @@ public partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StartStopLiveStackingButtonText))]
+    [NotifyPropertyChangedFor(nameof(CanSwitchWorkflowMode))]
+    [NotifyPropertyChangedFor(nameof(CanImportExportSettings))]
+    [NotifyPropertyChangedFor(nameof(CanToggleConnectCamera))]
+    [NotifyPropertyChangedFor(nameof(CanStartPlanetarySequence))]
     private bool _isLiveStackingActive;
 
     [ObservableProperty]
@@ -1164,6 +1170,8 @@ public partial class MainWindowViewModel
             IsLiveStackingActive = false;
             IsLiveRecordingSer = false;
             IsLiveCameraConnected = false;
+            LiveViewerTitle = string.Empty;
+            LiveFrameDimensionsText = "—";
             ViewerStatusText = Loc.Get("LiveStacking.StatusDisconnected");
             return;
         }
@@ -1179,7 +1187,7 @@ public partial class MainWindowViewModel
             {
                 IsLiveCameraConnected = true;
                 IsLiveCameraCoolerSupported = cam.IsCoolerCam;
-                ViewerTitle = cam.Name;
+                LiveViewerTitle = cam.Name;
                 ViewerStatusText = Loc.Format("LiveStacking.StatusConnected", cam.Name);
             }
             else
@@ -1628,7 +1636,7 @@ public partial class MainWindowViewModel
             var frame = latest.PrimaryFrame;
             var tel = latest.Telemetry;
 
-            FrameDimensionsText = $"{frame.Width}×{frame.Height} ({(frame.Channels == 3 ? "RGB" : "Mono")})";
+            LiveFrameDimensionsText = $"{frame.Width}×{frame.Height} ({(frame.Channels == 3 ? "RGB" : "Mono")})";
             LiveHudCaptureFpsText = Loc.Format("LiveStacking.HudCaptureFps", tel.CaptureFps);
             LiveHudStackFpsText = Loc.Format("LiveStacking.HudStackFps", tel.StackingFps);
             LiveHudBufferText = Loc.Format("LiveStacking.HudBuffer", tel.CurrentBufferCount, tel.MaxBufferCapacity);

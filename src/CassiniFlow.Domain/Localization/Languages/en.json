@@ -1033,7 +1033,7 @@
     "ModePresets": "Choose the processing mode (Pre-processing, Stacking only, or Direct stream) and apply a preset tuned for Planetary, Lunar/Solar, or Deep Sky targets.",
     "InputOptions": "Configure raw video debayering, pre-stretch gain/gamma, automatic centering, and input histogram equalization.",
     "ProcessingOptions": "Set cropping (ROI), RGB channel balancing, and corrupted or noisy frame removal prior to stacking.",
-    "DerotationOptions": "Enable planetary derotation (Jupiter, Saturn, Mars) to compensate for fast globe rotation during long captures.",
+    "DerotationOptions": "Compensate 2D apparent field rotation for Alt-Azimuth and Dobsonian mounts (not 3D planetary globe derotation).",
     "QualityOptions": "Select the sharpness scoring algorithm (Gradient, Laplacian, Histogram) to rank the best frames according to seeing.",
     "StackingRefOptions": "Configure how many frames build the reference frame and enable global drift stabilization.",
     "AlignmentOptions": "Configure the local alignment point (AP) grid: tile size, minimum brightness threshold, and adaptive multi-scale mode.",

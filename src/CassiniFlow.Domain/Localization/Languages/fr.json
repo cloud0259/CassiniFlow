@@ -1033,7 +1033,7 @@
     "ModePresets": "Choisissez le mode de traitement (Prétraitement, Empilement seul ou Flux direct) et appliquez un preset adapté à votre cible (Planétaire, Lunaire/Solaire ou Ciel profond).",
     "InputOptions": "Configurez la débayérisation des vidéos brutes, le gain/gamma de pré-étirement, le recentrage automatique et l'égalisation d'histogramme en entrée.",
     "ProcessingOptions": "Définissez le recadrage (ROI), l'équilibrage des canaux RVB et la suppression des trames bruitées ou corrompues avant l'empilement.",
-    "DerotationOptions": "Activez la dérotation planétaire (Jupiter, Saturne, Mars) pour compenser la rotation rapide du globe lors de captures longues.",
+    "DerotationOptions": "Compense la rotation de champ 2D (rotation apparente du ciel) pour les montures azimutales et Dobson (non destiné à la dérotation planétaire 3D du globe).",
     "QualityOptions": "Sélectionnez l'algorithme de mesure de netteté (Gradient, Laplacien, Histogramme) afin de classer les meilleures trames selon le seeing.",
     "StackingRefOptions": "Réglez le nombre de trames servant à construire l'image de référence et activez la stabilisation globale des déplacements.",
     "AlignmentOptions": "Configurez la grille de points d'alignement locaux (AP) : taille des tuiles, seuil de brillance minimale et mode multi-échelle.",

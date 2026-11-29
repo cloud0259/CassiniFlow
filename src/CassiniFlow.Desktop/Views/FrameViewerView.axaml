@@ -12,9 +12,9 @@
         <Border Grid.Row="0" Classes="groupbox" Padding="10,6" Margin="0,0,0,6">
             <StackPanel Spacing="5">
                 <Grid ColumnDefinitions="*,Auto,Auto">
-                    <TextBlock Text="{Binding ViewerTitle}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding ActiveViewerTitle}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Grid.Column="1" Text="{Binding HoverPixelReadoutText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="2" Text="{Binding FrameDimensionsText}" FontSize="12" Foreground="{DynamicResource AppBadgeFormat}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding ActiveFrameDimensionsText}" FontSize="12" Foreground="{DynamicResource AppBadgeFormat}" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </Grid>
                 <WrapPanel Orientation="Horizontal" IsVisible="{Binding IsFileWorkflowMode}">
                     <CheckBox Content="{loc:Tr Viewer.ShowCropped}" IsChecked="{Binding PreviewCroppedOutput}" FontSize="12" Margin="0,2,14,2"/>
@@ -48,9 +48,12 @@
             </StackPanel>
         </Border>
 
-        <!-- Canvas d'aperçu haute résolution avec fond sombre astrophysique -->
+        <!-- Canvas d'aperçu haute résolution avec fond sombre astrophysique (isolé par mode) -->
         <Border Grid.Row="1" Background="#06090E" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4" ClipToBounds="True" Margin="0,0,0,6">
-            <controls:AstroViewerControl />
+            <Panel>
+                <controls:AstroViewerControl IsLiveViewer="False" IsVisible="{Binding IsFileWorkflowMode}" />
+                <controls:AstroViewerControl IsLiveViewer="True" IsVisible="{Binding IsWorkflowLiveStacking}" />
+            </Panel>
         </Border>
 
         <!-- Contrôles de navigation temporelle et Graphique de Qualité / Seeing (Ticket #61) -->

@@ -34,6 +34,10 @@ public partial class MainWindowViewModel
     partial void OnSelectedSourceFileChanged(SourceFileItem? value)
     {
         HasLoadedFiles = SourceFiles.Count > 0;
+        OnPropertyChanged(nameof(CanRemoveSelectedFile));
+        OnPropertyChanged(nameof(CanClearAllFiles));
+        OnPropertyChanged(nameof(CanNavigatePreviewFrames));
+        OnPropertyChanged(nameof(CanStartFileProcessing));
         if (value is null)
         {
             _cachedPreviewResult = null;

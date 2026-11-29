@@ -29,11 +29,33 @@ public partial class MainWindowViewModel
     private bool _previewPendingDiskReload;
 
     // Viewer state
-    [ObservableProperty] private int _currentFrameIndex = 1;
-    [ObservableProperty] private int _maxFrameCount = 1;
-    [ObservableProperty] private string _viewerTitle = Loc.Get("UI.NoFileSelected");
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanNavigatePreviewFrames))]
+    private int _currentFrameIndex = 1;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanNavigatePreviewFrames))]
+    private int _maxFrameCount = 1;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveViewerTitle))]
+    private string _viewerTitle = Loc.Get("UI.NoFileSelected");
     [ObservableProperty] private string _viewerStatusText = Loc.Get("Viewer.LoadVideoPrompt");
-    [ObservableProperty] private string _frameDimensionsText = "—";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveFrameDimensionsText))]
+    private string _frameDimensionsText = "—";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveViewerTitle))]
+    private string _liveViewerTitle = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveFrameDimensionsText))]
+    private string _liveFrameDimensionsText = "—";
+
+    public string ActiveViewerTitle => IsWorkflowLiveStacking
+        ? (string.IsNullOrWhiteSpace(LiveViewerTitle) ? Loc.Get("Workflow.LiveStacking") : LiveViewerTitle)
+        : ViewerTitle;
+
+    public string ActiveFrameDimensionsText => IsWorkflowLiveStacking
+        ? LiveFrameDimensionsText
+        : FrameDimensionsText;
     [ObservableProperty] private string _maxPixelStatsText = Loc.Get("UI.MaxPixelPlaceholder");
     [ObservableProperty] private string _qualityScoreText = Loc.Get("UI.QualityScorePlaceholder");
     [ObservableProperty] private bool _previewCroppedOutput;

@@ -34,6 +34,12 @@ public partial class MainWindowViewModel
     // 7. Do Processing
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanAddFiles))]
+    [NotifyPropertyChangedFor(nameof(CanSwitchWorkflowMode))]
+    [NotifyPropertyChangedFor(nameof(CanRemoveSelectedFile))]
+    [NotifyPropertyChangedFor(nameof(CanClearAllFiles))]
+    [NotifyPropertyChangedFor(nameof(CanNavigatePreviewFrames))]
+    [NotifyPropertyChangedFor(nameof(CanStartFileProcessing))]
+    [NotifyPropertyChangedFor(nameof(CanImportExportSettings))]
     [NotifyPropertyChangedFor(nameof(CanStartProcessing))]
     [NotifyPropertyChangedFor(nameof(HasStartValidationIssue))]
     [NotifyPropertyChangedFor(nameof(StartProcessingValidationMessage))]

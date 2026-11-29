@@ -17,8 +17,8 @@ public static class FieldDerotationEngine
 
     /// <summary>
     /// Calcule le taux instantané de rotation de champ (en degrés par seconde) pour une monture alt-azimutale.
-    /// w = w_sideral * (cos(Latitude) * cos(Azimuth)) / cos(Altitude).
-    /// Convention d'azimut astronomique standard : Sud = 180°.
+    /// Convention d'azimut astronomique standard : Nord = 0°, Est = 90°, Sud = 180°, Ouest = 270°.
+    /// Dans l'hémisphère Nord au passage au Sud (Az = 180°), le ciel tourne dans le sens horaire (taux positif).
     /// </summary>
     public static double ComputeFieldRotationRateDegPerSec(double latitudeDeg, double altitudeDeg, double azimuthDeg)
     {
@@ -27,7 +27,7 @@ public static class FieldDerotationEngine
         double azRad = azimuthDeg * Math.PI / 180.0;
 
         double cosAlt = Math.Max(0.01, Math.Cos(altRad));
-        return EarthSiderealRateDegPerSec * (Math.Cos(latRad) * Math.Cos(azRad)) / cosAlt;
+        return -EarthSiderealRateDegPerSec * (Math.Cos(latRad) * Math.Cos(azRad)) / cosAlt;
     }
 
     /// <summary>
@@ -68,18 +68,53 @@ public static class FieldDerotationEngine
     }
 
     /// <summary>
-    /// Calcule l'angle de dérotation (en degrés) à appliquer à une frame capturée à elapsedSeconds
-    /// par rapport au temps médian de référence referenceSeconds.
+    /// Calcule l'angle de dérotation exact (en degrés) par variation de l'angle parallactique q(t) - q(t_ref)
+    /// à partir des coordonnées horizontales initiales (Altitude, Azimut) et de la latitude observateur.
+    /// Reste exact même près du zénith et sur de longues séquences, sans nécessiter d'éphémérides ni de longitude.
     /// </summary>
     public static double ComputeDerotationAngle(
         double elapsedSeconds,
         double referenceSeconds,
         double latitudeDeg,
         double altitudeDeg,
-        double azimuthDeg)
+        double azimuthDeg,
+        bool isMirrorInverted = false)
     {
-        double rate = ComputeFieldRotationRateDegPerSec(latitudeDeg, altitudeDeg, azimuthDeg);
-        return -rate * (elapsedSeconds - referenceSeconds);
+        double dt = elapsedSeconds - referenceSeconds;
+        if (Math.Abs(dt) < 1e-9)
+        {
+            return 0.0;
+        }
+
+        double latRad = Math.Clamp(latitudeDeg, -89.999, 89.999) * Math.PI / 180.0;
+        double altRad = Math.Clamp(altitudeDeg, -89.9, 89.9) * Math.PI / 180.0;
+        double azRad = azimuthDeg * Math.PI / 180.0;
+
+        // Inversion (Alt0, Az0, Lat) -> (Dec, H0) avec Azimut astronomique Nord=0°, Est=90°, Sud=180°
+        double sinLat = Math.Sin(latRad);
+        double cosLat = Math.Cos(latRad);
+        double sinAlt = Math.Sin(altRad);
+        double cosAlt = Math.Cos(altRad);
+        double cosAz = Math.Cos(azRad);
+        double sinAz = Math.Sin(azRad);
+
+        double sinDec = Math.Clamp(sinAlt * sinLat + cosAlt * cosLat * cosAz, -1.0, 1.0);
+        double cosDec = Math.Sqrt(Math.Max(0.0, 1.0 - sinDec * sinDec));
+        double h0 = Math.Atan2(-sinAz * cosAlt, sinAlt * cosLat - cosAlt * sinLat * cosAz);
+
+        double dH = (EarthSiderealRateDegPerSec * Math.PI / 180.0) * dt;
+        double tanLat = Math.Tan(latRad);
+
+        double q0 = Math.Atan2(Math.Sin(h0), tanLat * cosDec - sinDec * Math.Cos(h0));
+        double hT = h0 + dH;
+        double qT = Math.Atan2(Math.Sin(hT), tanLat * cosDec - sinDec * Math.Cos(hT));
+
+        double dq = qT - q0;
+        while (dq > Math.PI) dq -= 2.0 * Math.PI;
+        while (dq < -Math.PI) dq += 2.0 * Math.PI;
+
+        double sign = isMirrorInverted ? 1.0 : -1.0;
+        return sign * dq * (180.0 / Math.PI);
     }
 
     /// <summary>
@@ -91,13 +126,14 @@ public static class FieldDerotationEngine
         double fps,
         double latitudeDeg,
         double altitudeDeg,
-        double azimuthDeg)
+        double azimuthDeg,
+        bool isMirrorInverted = false)
     {
         double safeFps = fps > 0 ? fps : 30.0;
         int safeTotal = Math.Max(1, totalFrames);
         double elapsedSec = frameIndex / safeFps;
         double refSec = (safeTotal / 2.0) / safeFps;
-        return ComputeDerotationAngle(elapsedSec, refSec, latitudeDeg, altitudeDeg, azimuthDeg);
+        return ComputeDerotationAngle(elapsedSec, refSec, latitudeDeg, altitudeDeg, azimuthDeg, isMirrorInverted);
     }
 
     /// <summary>

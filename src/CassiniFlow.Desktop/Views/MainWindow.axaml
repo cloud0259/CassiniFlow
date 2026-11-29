@@ -20,37 +20,45 @@
         <!-- BARRE DE MENU ET D'ACTIONS (STYLE CassiniFlow CLASSIQUE MODERNISÉ) -->
         <Border Grid.Row="0" Background="{DynamicResource AppPanelBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1" Padding="10,5">
             <Grid ColumnDefinitions="*,Auto,*">
-                <Menu Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center" IsEnabled="{Binding !IsProcessing}">
+                <Menu Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center">
                     <MenuItem Header="{loc:Tr Menu.File}">
-                        <MenuItem Header="{loc:Tr Menu.AddFiles}" Click="OnAddVideoFilesClick" IsEnabled="{Binding CanAddFiles}"/>
-                        <MenuItem Header="{loc:Tr SourceFiles.AddCalibration}" IsEnabled="{Binding CanAddFiles}">
+                        <MenuItem Header="{loc:Tr Menu.AddFiles}" Click="OnAddVideoFilesClick" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanAddFiles}"/>
+                        <MenuItem Header="{loc:Tr SourceFiles.AddCalibration}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanAddFiles}">
                             <MenuItem Header="{loc:Tr SourceFiles.AddDarks}" Click="OnAddDarkFilesClick"/>
                             <MenuItem Header="{loc:Tr SourceFiles.AddFlats}" Click="OnAddFlatFilesClick"/>
                             <MenuItem Header="{loc:Tr SourceFiles.AddFlatDarks}" Click="OnAddFlatDarkFilesClick"/>
                             <Separator/>
                             <MenuItem Header="{loc:Tr SourceFiles.ClearCalibration}" Command="{Binding ClearAllCalibrationFilesCommand}"/>
                         </MenuItem>
-                        <MenuItem Header="{loc:Tr Menu.RemoveSelected}" Command="{Binding RemoveSelectedFileCommand}"/>
-                        <MenuItem Header="{loc:Tr Menu.ClearAll}" Command="{Binding ClearAllFilesCommand}"/>
+                        <MenuItem Header="{loc:Tr Menu.RemoveSelected}" Command="{Binding RemoveSelectedFileCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanRemoveSelectedFile}"/>
+                        <MenuItem Header="{loc:Tr Menu.ClearAll}" Command="{Binding ClearAllFilesCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanClearAllFiles}"/>
+                        <MenuItem Header="{loc:Tr LiveStacking.SelectVideoFile}" Command="{Binding BrowseLiveVideoFileCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsSelectedCameraLocalVideo}"/>
+                        <MenuItem Header="{loc:Tr LiveStacking.TakeSnapshot}" Command="{Binding TakeLiveSnapshotCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
+                        <MenuItem Header="{Binding LiveRecordSerButtonText}" Command="{Binding ToggleLiveSerRecordingCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
                         <Separator/>
-                        <MenuItem Header="{loc:Tr Menu.SelectOutputFolder}" Click="OnSelectOutputFolderClick"/>
+                        <MenuItem Header="{loc:Tr Menu.SelectOutputFolder}" Click="OnSelectOutputFolderClick" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding !IsProcessing}"/>
+                        <MenuItem Header="{loc:Tr Menu.SelectOutputFolder}" Command="{Binding BrowseLiveOutputFolderCommand}" IsVisible="{Binding IsWorkflowLiveStacking}"/>
                         <MenuItem Header="{loc:Tr Menu.OpenOutputFolder}" Command="{Binding OpenOutputFolderCommand}"/>
                         <Separator/>
                         <MenuItem Header="{loc:Tr Menu.Exit}" Click="OnExitClick"/>
                     </MenuItem>
                     <MenuItem Header="{loc:Tr Menu.Preview}">
-                        <MenuItem Header="{loc:Tr Menu.FirstFrame}" Command="{Binding FirstFrameCommand}"/>
-                        <MenuItem Header="{loc:Tr Menu.LastFrame}" Command="{Binding LastFrameCommand}"/>
+                        <MenuItem Header="{loc:Tr Menu.FirstFrame}" Command="{Binding FirstFrameCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanNavigatePreviewFrames}"/>
+                        <MenuItem Header="{loc:Tr Menu.LastFrame}" Command="{Binding LastFrameCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanNavigatePreviewFrames}"/>
+                        <MenuItem Header="{Binding PauseResumeLiveStackButtonText}" Command="{Binding ToggleLiveStackPauseCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
+                        <MenuItem Header="{loc:Tr LiveStacking.ResetStack}" Command="{Binding ResetLiveStackCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
                     </MenuItem>
                     <MenuItem Header="{loc:Tr Menu.Processing}">
-                        <MenuItem Header="{loc:Tr Menu.StartProcessing}" Command="{Binding RunProcessingCommand}"/>
-                        <MenuItem Header="{loc:Tr Menu.CancelProcessing}" Command="{Binding CancelProcessingCommand}"/>
+                        <MenuItem Header="{loc:Tr Menu.StartProcessing}" Command="{Binding RunProcessingCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanStartFileProcessing}"/>
+                        <MenuItem Header="{loc:Tr Menu.CancelProcessing}" Command="{Binding CancelProcessingCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding IsProcessing}"/>
+                        <MenuItem Header="{Binding ConnectCameraButtonText}" Command="{Binding ToggleConnectCameraCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding CanToggleConnectCamera}"/>
+                        <MenuItem Header="{Binding StartStopLiveStackingButtonText}" Command="{Binding ToggleStartLiveStackingCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding CanStartLiveStacking}"/>
                     </MenuItem>
                     <MenuItem Header="{loc:Tr Menu.Settings}">
                         <MenuItem Header="{loc:Tr Menu.OpenSettings}" Click="OnOpenSettingsClick" InputGesture="Ctrl+,"/>
                         <Separator/>
-                        <MenuItem Header="{loc:Tr Menu.ImportSettings}" Click="OnImportSettingsClick" InputGesture="Ctrl+O"/>
-                        <MenuItem Header="{loc:Tr Menu.ExportSettings}" Click="OnExportSettingsClick" InputGesture="Ctrl+S"/>
+                        <MenuItem Header="{loc:Tr Menu.ImportSettings}" Click="OnImportSettingsClick" InputGesture="Ctrl+O" IsEnabled="{Binding CanImportExportSettings}"/>
+                        <MenuItem Header="{loc:Tr Menu.ExportSettings}" Click="OnExportSettingsClick" InputGesture="Ctrl+S" IsEnabled="{Binding CanImportExportSettings}"/>
                         <Separator/>
                         <MenuItem Header="{loc:Tr Menu.Theme}">
                             <MenuItem x:Name="DarkThemeMenuItem" Header="{loc:Tr Menu.ThemeDark}" ToggleType="Radio" GroupName="AppTheme" Click="OnSetThemeDarkClick"/>
@@ -73,7 +81,7 @@
                     <Border Background="{DynamicResource AppPanelSubtleBackground}"
                             BorderBrush="{DynamicResource AppBorderBrush}"
                             BorderThickness="1" CornerRadius="4" Padding="2"
-                            IsEnabled="{Binding !IsProcessing}">
+                            IsEnabled="{Binding CanSwitchWorkflowMode}">
                         <StackPanel Orientation="Horizontal" Spacing="2">
                             <RadioButton Content="{loc:Tr Workflow.PreProcessingOnly}"
                                          IsChecked="{Binding IsWorkflowPreProcessingOnly}"
@@ -99,14 +107,20 @@
                                          Classes="segment-button"
                                          Padding="7,4"
                                          ToolTip.Tip="{loc:Tr Workflow.DirectStreamAllInOneTip}"/>
-                            <RadioButton Content="{loc:Tr Workflow.LiveStacking}"
-                                         IsChecked="{Binding IsWorkflowLiveStackingMode}"
+                            <RadioButton IsChecked="{Binding IsWorkflowLiveStackingMode}"
                                          Command="{Binding SetWorkflowModeCommand}"
                                          CommandParameter="livestacking"
                                          GroupName="WorkflowModeGroup"
                                          Classes="segment-button"
                                          Padding="7,4"
-                                         ToolTip.Tip="{loc:Tr Workflow.LiveStackingTip}"/>
+                                         ToolTip.Tip="{loc:Tr Workflow.LiveStackingTip}">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                    <TextBlock Text="{loc:Tr Workflow.LiveStacking}" VerticalAlignment="Center"/>
+                                    <Border Background="#28FBBF24" BorderBrush="#FBBF24" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
+                                        <TextBlock Text="preview" FontSize="9" FontWeight="Bold" Foreground="#FBBF24" VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+                            </RadioButton>
                         </StackPanel>
                     </Border>
                 </Viewbox>
