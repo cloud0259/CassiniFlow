@@ -16,6 +16,7 @@ public interface IUserSettingsService
     void UpdateTheme(string theme);
     void UpdateLanguage(string lang);
     void MarkTutorialSeen();
+    void UpdateLiveCameraSettings(bool showSimulatedCameras, bool autoReconnect, string alpacaHost, int alpacaPort);
     void UpdateProcessingSettings(
         bool winJuposNaming,
         int outputFormatIndex,

@@ -16,7 +16,7 @@ using CassiniFlow.Desktop.Theme;
 
 namespace CassiniFlow.Desktop.ViewModels;
 
-public partial class MainWindowViewModel : ObservableObject
+public partial class MainWindowViewModel : ObservableObject, IDisposable
 {
 
     [ObservableProperty] private int _selectedTabIndex;
@@ -74,7 +74,28 @@ public partial class MainWindowViewModel : ObservableObject
     private bool _isAutoDetectingPreset;
     private bool _userManuallySelectedPreset;
     [ObservableProperty] private int _maxCpuUsagePercent = 80;
-    [ObservableProperty] private int _cpuWarningThresholdPercent = 85;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CpuWarningThresholdBadgeText))]
+    private int _cpuWarningThresholdPercent = 85;
+
+    public string CpuWarningThresholdBadgeText => Loc.Format("Settings.WarningThresholdBadge", CpuWarningThresholdPercent);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSettingsPerformanceTab), nameof(IsSettingsCamerasTab), nameof(IsSettingsProfilesTab))]
+    private int _settingsCategoryIndex;
+
+    public bool IsSettingsPerformanceTab => SettingsCategoryIndex == 0;
+    public bool IsSettingsCamerasTab => SettingsCategoryIndex == 1;
+    public bool IsSettingsProfilesTab => SettingsCategoryIndex == 2;
+
+    [RelayCommand]
+    public void SetSettingsCategory(string index)
+    {
+        if (int.TryParse(index, out int idx))
+        {
+            SettingsCategoryIndex = Math.Clamp(idx, 0, 2);
+        }
+    }
     [ObservableProperty] private bool _isCpuWarningActive;
     [ObservableProperty] private string _cpuWarningTitle = string.Empty;
     [ObservableProperty] private string _cpuWarningMessage = string.Empty;
@@ -129,7 +150,10 @@ public partial class MainWindowViewModel : ObservableObject
         ICelestialTargetClassifier celestialClassifier,
         TutorialViewModel tutorialVM,
         IUpdateCheckerService? updateChecker = null,
-        IQualityTimelineUseCase? qualityTimelineUseCase = null)
+        IQualityTimelineUseCase? qualityTimelineUseCase = null,
+        ILiveStackingUseCase? liveStackingUseCase = null,
+        Domain.Ports.Outbound.ILiveCaptureProfileStore? liveProfileStore = null,
+        IObservatoryAutomationUseCase? observatoryAutomation = null)
     {
         _loc = localization ?? throw new ArgumentNullException(nameof(localization));
         _userSettings = userSettings ?? throw new ArgumentNullException(nameof(userSettings));
@@ -137,6 +161,7 @@ public partial class MainWindowViewModel : ObservableObject
         _pipelineRunner = pipelineRunner ?? throw new ArgumentNullException(nameof(pipelineRunner));
         _celestialClassifier = celestialClassifier ?? throw new ArgumentNullException(nameof(celestialClassifier));
         _qualityTimelineUseCase = qualityTimelineUseCase;
+        InitializeLiveStacking(liveStackingUseCase, liveProfileStore, observatoryAutomation);
 
         _maxCpuUsagePercent = _userSettings.Current.MaxCpuUsagePercent;
         _cpuWarningThresholdPercent = _userSettings.Current.CpuWarningThresholdPercent;
@@ -385,6 +410,20 @@ public partial class MainWindowViewModel : ObservableObject
         foreach (var f in SourceFiles) f.RefreshLocalizedText();
         if (SelectedSourceFile is not null) RequestPreviewUpdate(reloadFromDisk: false);
         if (IsTutorialActive) UpdateTutorialStep();
+        OnPropertyChanged(nameof(ConnectCameraButtonText));
+        OnPropertyChanged(nameof(StartStopLiveStackingButtonText));
+        OnPropertyChanged(nameof(LiveRecordSerButtonText));
+        OnPropertyChanged(nameof(LiveVideoPauseButtonText));
+        OnPropertyChanged(nameof(LiveVideoFileName));
+        OnPropertyChanged(nameof(LiveVideoProgressText));
+    }
+
+    public void Dispose()
+    {
+        Loc.LanguageChanged -= RefreshLocalizedTexts;
+        _themeService.ThemeChanged -= OnThemeChanged;
+        SourceFiles.CollectionChanged -= OnSourceFilesCollectionChanged;
+        DisposeLiveStacking();
     }
 
     // Accordion Sections Expanders State

@@ -21,7 +21,7 @@ public sealed class SerStreamWriter : IDisposable
     private readonly List<long> _timestamps = [];
     private bool _hasAnyTimestamps;
     private int _framesWritten;
-    private bool _finished;
+    private volatile bool _finished;
 
     public SerStreamWriter(
         string outputPath,
@@ -80,6 +80,8 @@ public sealed class SerStreamWriter : IDisposable
 
     public unsafe void WriteFrame(AstroFrame frame)
     {
+        if (_finished) return;
+
         if (frame.TimestampUtc.HasValue)
         {
             _hasAnyTimestamps = true;

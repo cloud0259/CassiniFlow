@@ -11,15 +11,39 @@
         <!-- En-tête de la visionneuse / Barre d'outils HUD -->
         <Border Grid.Row="0" Classes="groupbox" Padding="10,6" Margin="0,0,0,6">
             <StackPanel Spacing="5">
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock Text="{Binding ViewerTitle}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Column="1" Text="{Binding FrameDimensionsText}" FontSize="12" Foreground="{DynamicResource AppBadgeFormat}" Margin="8,0,0,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding HoverPixelReadoutText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding FrameDimensionsText}" FontSize="12" Foreground="{DynamicResource AppBadgeFormat}" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </Grid>
-                <WrapPanel Orientation="Horizontal">
-                    <CheckBox Content="{loc:Tr Viewer.ShowCropped}" IsChecked="{Binding PreviewCroppedOutput}" FontSize="12" Margin="0,0,14,0"/>
-                    <CheckBox Content="{loc:Tr Viewer.ShowOverlay}" IsChecked="{Binding ShowOverlayBoxes}" IsEnabled="{Binding !PreviewCroppedOutput}" FontSize="12" Margin="0,0,14,0"/>
-                    <CheckBox Content="{loc:Tr Viewer.ShowAlignmentGrid}" IsChecked="{Binding IsAlignmentGridVisible}" ToolTip.Tip="{loc:Tr Viewer.ShowAlignmentGridTip}" FontSize="12" Margin="0,0,14,0"/>
-                    <CheckBox Content="{loc:Tr Viewer.TestThreshold}" IsChecked="{Binding ShowDetectedPixelsRed}" ToolTip.Tip="{loc:Tr Viewer.TestThresholdTip}" FontSize="12"/>
+                <WrapPanel Orientation="Horizontal" IsVisible="{Binding IsFileWorkflowMode}">
+                    <CheckBox Content="{loc:Tr Viewer.ShowCropped}" IsChecked="{Binding PreviewCroppedOutput}" FontSize="12" Margin="0,2,14,2"/>
+                    <CheckBox Content="{loc:Tr Viewer.ShowOverlay}" IsChecked="{Binding ShowOverlayBoxes}" IsEnabled="{Binding !PreviewCroppedOutput}" FontSize="12" Margin="0,2,14,2"/>
+                    <CheckBox Content="{loc:Tr Viewer.ShowAlignmentGrid}" IsChecked="{Binding IsAlignmentGridVisible}" ToolTip.Tip="{loc:Tr Viewer.ShowAlignmentGridTip}" FontSize="12" Margin="0,2,14,2"/>
+                    <CheckBox Content="{loc:Tr Viewer.TestThreshold}" IsChecked="{Binding ShowDetectedPixelsRed}" ToolTip.Tip="{loc:Tr Viewer.TestThresholdTip}" FontSize="12" Margin="0,2,0,2"/>
+                </WrapPanel>
+                <WrapPanel Orientation="Horizontal" IsVisible="{Binding IsWorkflowLiveStacking}">
+                    <ComboBox SelectedIndex="{Binding LiveSelectedViewModeIndex}" FontSize="11" Padding="6,2" Margin="0,2,8,2" VerticalAlignment="Center">
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ViewModeStacked}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ViewModeSplitLive}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ViewModeSplitRawStack}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ViewModeRawLive}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ViewModeRawStack}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ViewModeSplitLiveRawStack}"/>
+                    </ComboBox>
+                    <CheckBox Content="{loc:Tr LiveStacking.WaveletsEnable}" IsChecked="{Binding LiveEnableSharpening}" FontWeight="SemiBold" FontSize="12" Margin="0,2,8,2" VerticalAlignment="Center"/>
+                    <ToggleButton Content="{loc:Tr LiveStacking.WaveletsCompareRaw}" IsChecked="{Binding LiveWaveletBypassCompare}" Padding="8,2" FontSize="11" Margin="0,2,8,2" VerticalAlignment="Center"/>
+                    <CheckBox Content="{loc:Tr LiveStacking.HighlightOverexposed}" IsChecked="{Binding LiveHighlightOverExposed}" FontSize="12" Margin="0,2,8,2" VerticalAlignment="Center"/>
+                    <ToggleButton Content="{loc:Tr LiveStacking.DrawRoi}" IsChecked="{Binding IsLiveRoiDrawMode}" Padding="8,2" FontSize="11" Margin="0,2,8,2" VerticalAlignment="Center"/>
+                    <ComboBox SelectedIndex="{Binding LiveReticuleModeIndex}" FontSize="11" Padding="6,2" Margin="0,2,8,2" VerticalAlignment="Center">
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleNone}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCrosshair}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCircle}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCollimation}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleMulti}"/>
+                    </ComboBox>
+                    <Button Content="{Binding PauseResumeLiveStackButtonText}" Command="{Binding ToggleLiveStackPauseCommand}" IsEnabled="{Binding IsLiveStackingActive}" Padding="8,2" FontSize="11" Margin="0,2,8,2" VerticalAlignment="Center"/>
+                    <Button Content="{loc:Tr LiveStacking.ResetStack}" Command="{Binding ResetLiveStackCommand}" IsEnabled="{Binding IsLiveStackingActive}" Padding="8,2" FontSize="11" Margin="0,2,0,2" VerticalAlignment="Center"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -30,7 +54,8 @@
         </Border>
 
         <!-- Contrôles de navigation temporelle et Graphique de Qualité / Seeing (Ticket #61) -->
-        <Border Grid.Row="2" Classes="groupbox" Padding="10,6">
+        <Grid Grid.Row="2">
+        <Border Classes="groupbox" Padding="10,6" IsVisible="{Binding IsFileWorkflowMode}">
             <StackPanel Spacing="6">
                 <!-- Barre d'outils Timeline : Modes, Navigation, Hauteur -->
                 <Grid ColumnDefinitions="Auto,*,Auto">
@@ -46,15 +71,15 @@
                                 Padding="8,3" FontSize="11" />
                         
                         <!-- Bouton Meilleure Trame -->
-                        <Button Content="★ Best" Command="{Binding GoToBestFrameCommand}" Padding="6,3" FontSize="11"
-                                ToolTip.Tip="Aller directement à la trame ayant le meilleur score"/>
+                        <Button Content="{loc:Tr Viewer.BestFrame}" Command="{Binding GoToBestFrameCommand}" Padding="6,3" FontSize="11"
+                                ToolTip.Tip="{loc:Tr Viewer.BestFrameTip}"/>
                     </StackPanel>
 
                     <!-- Choix interactif des courbes actives (Gradient par défaut + Histogramme optionnel) & Seeing -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <!-- Checkbox Gradient (cyan) -->
                         <CheckBox IsChecked="{Binding TimelineShowGradient}" Margin="0" Padding="4,0,0,0" VerticalAlignment="Center"
-                                  ToolTip.Tip="Afficher la courbe de netteté par gradient">
+                                  ToolTip.Tip="{loc:Tr Viewer.ShowGradientCurveTip}">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Border Background="#38bdf8" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"/>
                                 <TextBlock Text="{loc:Tr Viewer.AlgoGradient}" FontSize="11" FontWeight="SemiBold"
@@ -64,7 +89,7 @@
 
                         <!-- Checkbox Histogramme (ambre) -->
                         <CheckBox IsChecked="{Binding TimelineShowPeakHisto}" Margin="4,0,0,0" Padding="4,0,0,0" VerticalAlignment="Center"
-                                  ToolTip.Tip="Afficher la courbe de qualité par histogramme de crête">
+                                  ToolTip.Tip="{loc:Tr Viewer.ShowPeakHistoCurveTip}">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Border Background="#fbbf24" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"/>
                                 <TextBlock Text="{loc:Tr Viewer.AlgoHistogram}" FontSize="11" FontWeight="SemiBold"
@@ -73,7 +98,7 @@
                         </CheckBox>
 
                         <TextBlock Text="•" FontSize="11" Foreground="{DynamicResource AppTextDimmed}" VerticalAlignment="Center" Margin="2,0"/>
-                        <TextBlock Text="{Binding CurrentSeeingText}" FontSize="11" Foreground="{DynamicResource AppAccentColor}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding CurrentSeeingText}" FontSize="11" Foreground="{DynamicResource AppAccent}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <!-- Bouton Agrandir / Réduire Timeline (icône dynamique) -->
@@ -128,7 +153,7 @@
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <Button Content="|&lt;" Command="{Binding FirstFrameCommand}" Padding="8,3" ToolTip.Tip="{loc:Tr Menu.FirstFrame}"/>
                         <Button Content="&lt;" Command="{Binding PreviousFrameCommand}" Padding="8,3"/>
-                        <Button Content="{Binding PlayPauseIcon}" Command="{Binding TogglePlayCommand}" Padding="10,3" ToolTip.Tip="Lecture / Pause" FontWeight="SemiBold"/>
+                        <Button Content="{Binding PlayPauseIcon}" Command="{Binding TogglePlayCommand}" Padding="10,3" ToolTip.Tip="{loc:Tr Viewer.PlayPauseTip}" FontWeight="SemiBold"/>
                         <Button Content="&gt;" Command="{Binding NextFrameCommand}" Padding="8,3"/>
                         <Button Content="&gt;|" Command="{Binding LastFrameCommand}" Padding="8,3" ToolTip.Tip="{loc:Tr Menu.LastFrame}"/>
                     </StackPanel>
@@ -157,6 +182,220 @@
                 </Grid>
             </StackPanel>
         </Border>
+
+        <!-- DOCK INFÉRIEUR LIVE : TÉLÉMÉTRIE + ANALYSE TEMPS RÉEL (HISTOGRAMME / FOCUS / SEEING / ADC) -->
+        <Border Classes="groupbox" Padding="10,6" IsVisible="{Binding IsWorkflowLiveStacking}">
+            <StackPanel Spacing="6">
+                <!-- Ligne d'en-tête compacte : Télémétrie + Onglets du Dock + Replier/Déplier -->
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+                    <WrapPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LiveHudCaptureFpsText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppBadgeFormat}" Margin="0,0,8,2" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveHudStackFpsText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppStatusSuccess}" Margin="0,0,8,2" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveHudBufferText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeAccent}" Margin="0,0,8,2" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveHudAcceptedRejectedText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" Margin="0,0,8,2" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveSerStatusSummaryText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppBadgeAccent}" Margin="0,0,8,2" IsVisible="{Binding IsLiveRecordingSer}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveReconnectStatusText}" FontSize="11" FontWeight="Bold" Foreground="#ef4444" Margin="0,0,8,2" IsVisible="{Binding IsLiveCameraReconnecting}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveHudSeeingText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppStatusSuccess}" Margin="0,0,8,2" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveHudSensorTempText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" Margin="0,0,0,2" VerticalAlignment="Center"/>
+                    </WrapPanel>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+                        <Border Grid.Column="0"
+                                HorizontalAlignment="Left"
+                                Background="{DynamicResource AppPanelSubtleBackground}"
+                                BorderBrush="{DynamicResource AppBorderBrush}"
+                                BorderThickness="1" CornerRadius="4" Padding="2" Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <RadioButton Content="{loc:Tr LiveStacking.DockHistogram}"
+                                             IsChecked="{Binding IsLiveDockHistogramTab}"
+                                             Command="{Binding SetLiveAnalysisDockTabCommand}"
+                                             CommandParameter="0"
+                                             GroupName="LiveDockTabGroup"
+                                             Padding="7,3"
+                                             Classes="segment-button"/>
+                                <RadioButton Content="{loc:Tr LiveStacking.DockFocus}"
+                                             IsChecked="{Binding IsLiveDockFocusTab}"
+                                             Command="{Binding SetLiveAnalysisDockTabCommand}"
+                                             CommandParameter="1"
+                                             GroupName="LiveDockTabGroup"
+                                             Padding="7,3"
+                                             Classes="segment-button"/>
+                                <RadioButton Content="{loc:Tr LiveStacking.DockSeeing}"
+                                             IsChecked="{Binding IsLiveDockSeeingTab}"
+                                             Command="{Binding SetLiveAnalysisDockTabCommand}"
+                                             CommandParameter="2"
+                                             GroupName="LiveDockTabGroup"
+                                             Padding="7,3"
+                                             Classes="segment-button"/>
+                                <RadioButton Content="{loc:Tr LiveStacking.DockAdc}"
+                                             IsChecked="{Binding IsLiveDockAdcTab}"
+                                             Command="{Binding SetLiveAnalysisDockTabCommand}"
+                                             CommandParameter="3"
+                                             GroupName="LiveDockTabGroup"
+                                             Padding="7,3"
+                                             Classes="segment-button"/>
+                                <RadioButton Content="{loc:Tr LiveStacking.DockDrift}"
+                                             IsChecked="{Binding IsLiveDockDriftTab}"
+                                             Command="{Binding SetLiveAnalysisDockTabCommand}"
+                                             CommandParameter="4"
+                                             GroupName="LiveDockTabGroup"
+                                             Padding="7,3"
+                                             Classes="segment-button"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Button Grid.Column="1"
+                                Content="{Binding LiveAnalysisDockToggleIcon}"
+                                Command="{Binding ToggleLiveAnalysisDockCommand}"
+                                ToolTip.Tip="{loc:Tr LiveStacking.DockToggleTip}"
+                                Padding="8,3" FontSize="11" VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
+
+                <!-- Corps du Dock repliable -->
+                <Grid IsVisible="{Binding IsLiveAnalysisDockExpanded}" MinHeight="122">
+                    <!-- Onglet Dock 0 : Histogramme & Niveaux / Balance des Blancs -->
+                    <Grid ColumnDefinitions="*,10,264" IsVisible="{Binding IsLiveDockHistogramTab}">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <controls:LiveHistogramControl Height="96"
+                                                           HistogramData="{Binding LiveHistogramData}"
+                                                           IsLogScale="{Binding LiveHistogramLogScale}"
+                                                           BlackPoint="{Binding LiveDisplayBlackPoint}"
+                                                           WhitePoint="{Binding LiveDisplayWhitePoint}"
+                                                           DisplayGamma="{Binding LiveDisplayGamma}"
+                                                           HighlightOverExposed="{Binding LiveHighlightOverExposed}"/>
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.HistogramLogScale}" IsChecked="{Binding LiveHistogramLogScale}" FontSize="11"/>
+                                <TextBlock Grid.Column="2" Text="{Binding LiveHistogramSaturatedText}" FontSize="11" Foreground="{DynamicResource AppBadgeAccent}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
+                            <WrapPanel Orientation="Horizontal">
+                                <Button Content="{loc:Tr LiveStacking.AutoStretch}" Command="{Binding AutoStretchLiveCommand}" FontSize="10" Padding="6,2" Margin="0,0,4,4"/>
+                                <Button Content="{loc:Tr LiveStacking.AutoWbGrayWorld}" Command="{Binding AutoWbGrayWorldLiveCommand}" FontSize="10" Padding="6,2" Margin="0,0,4,4"/>
+                                <Button Content="{loc:Tr LiveStacking.AutoWbPlanetary}" Command="{Binding AutoWbPlanetaryLiveCommand}" FontSize="10" Padding="6,2" Margin="0,0,4,4"/>
+                                <Button Content="{loc:Tr LiveStacking.ResetDisplayLevelsWb}" Command="{Binding ResetLiveDisplayLevelsAndWbCommand}" FontSize="10" Padding="6,2" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <Grid ColumnDefinitions="*,4,*,4,*">
+                                <StackPanel Grid.Column="0" Spacing="1">
+                                    <TextBlock Text="{loc:Tr LiveStacking.DisplayBlackPoint}" FontSize="10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppTextSecondary}"/>
+                                    <controls:NumberStepper Value="{Binding LiveDisplayBlackPoint}" Minimum="0" Maximum="240" Increment="5" FormatString="0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock Text="{loc:Tr LiveStacking.DisplayGamma}" FontSize="10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppTextSecondary}"/>
+                                    <controls:NumberStepper Value="{Binding LiveDisplayGamma}" Minimum="0.3" Maximum="2.5" Increment="0.1" FormatString="0.00"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" Spacing="1">
+                                    <TextBlock Text="{loc:Tr LiveStacking.DisplayWhitePoint}" FontSize="10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppTextSecondary}"/>
+                                    <controls:NumberStepper Value="{Binding LiveDisplayWhitePoint}" Minimum="15" Maximum="255" Increment="5" FormatString="0"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,4,*,4,*">
+                                <StackPanel Grid.Column="0" Spacing="1">
+                                    <TextBlock Text="{loc:Tr LiveStacking.WbGainR}" FontSize="10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppTextSecondary}"/>
+                                    <controls:NumberStepper Value="{Binding LiveWbGainR}" Minimum="0.2" Maximum="4.0" Increment="0.05" FormatString="0.00"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock Text="{loc:Tr LiveStacking.WbGainG}" FontSize="10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppTextSecondary}"/>
+                                    <controls:NumberStepper Value="{Binding LiveWbGainG}" Minimum="0.2" Maximum="4.0" Increment="0.05" FormatString="0.00"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" Spacing="1">
+                                    <TextBlock Text="{loc:Tr LiveStacking.WbGainB}" FontSize="10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppTextSecondary}"/>
+                                    <controls:NumberStepper Value="{Binding LiveWbGainB}" Minimum="0.2" Maximum="4.0" Increment="0.05" FormatString="0.00"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Onglet Dock 1 : Focus Assistant -->
+                    <Grid ColumnDefinitions="*,10,230" IsVisible="{Binding IsLiveDockFocusTab}">
+                        <controls:LiveMetricGraphControl Grid.Column="0" Height="114"
+                                                         Values="{Binding LiveFocusHistory}"
+                                                         CurrentValue="{Binding LiveFocusScore}"
+                                                         ReferenceLineValue="{Binding LiveFocusPeak}"
+                                                         IsThresholdMode="False"/>
+                        <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding LiveFocusAssistantEnabled}" FontSize="11" FontWeight="SemiBold" Margin="0,0,6,0">
+                                    <TextBlock Text="{loc:Tr LiveStacking.EnableFocusAssistant}" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <Button Grid.Column="1" Content="{loc:Tr LiveStacking.FocusResetPeak}" Command="{Binding ResetLiveFocusPeakCommand}" FontSize="10" Padding="6,2"/>
+                            </Grid>
+                            <ComboBox SelectedIndex="{Binding LiveFocusStrategyIndex}" IsEnabled="{Binding LiveFocusAssistantEnabled}" HorizontalAlignment="Stretch" FontSize="11">
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.FocusStrategyContrast}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.FocusStrategyFourier}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.FocusStrategyHistogram}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.FocusStrategyMultiStarFwhm}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.FocusStrategyBahtinov}"/>
+                            </ComboBox>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding LiveFocusScoreText}" FontSize="11" Margin="0,0,6,0" Foreground="{DynamicResource AppBadgeFormat}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding LiveFocusPeakText}" FontSize="11" Foreground="{DynamicResource AppBadgeAccent}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Onglet Dock 2 : Seeing Monitor -->
+                    <Grid ColumnDefinitions="*,10,250" IsVisible="{Binding IsLiveDockSeeingTab}">
+                        <controls:LiveMetricGraphControl Grid.Column="0" Height="114"
+                                                         Values="{Binding LiveSeeingHistory}"
+                                                         CurrentValue="{Binding LiveSeeingScore}"
+                                                         ReferenceLineValue="{Binding LiveSeeingThreshold}"
+                                                         IsThresholdMode="True"
+                                                         IsTriggerActive="{Binding LiveSeeingTriggerActive}"/>
+                        <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding LiveSeeingMonitorEnabled}" FontSize="11" FontWeight="SemiBold" Margin="0,0,6,0">
+                                    <TextBlock Text="{loc:Tr LiveStacking.EnableSeeingMonitor}" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <Button Grid.Column="1" Content="{loc:Tr LiveStacking.SeeingReset}" Command="{Binding ResetLiveSeeingMonitorCommand}" FontSize="10" Padding="6,2"/>
+                            </Grid>
+                            <CheckBox Content="{loc:Tr LiveStacking.SeeingAutoThreshold}" IsChecked="{Binding LiveSeeingAutoThreshold}" IsEnabled="{Binding LiveSeeingMonitorEnabled}" FontSize="11"/>
+                            <Grid ColumnDefinitions="*,90" IsVisible="{Binding LiveSeeingAutoThreshold}" IsEnabled="{Binding LiveSeeingMonitorEnabled}">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SeeingPercentThreshold}" Classes="label" FontSize="11" TextWrapping="Wrap" Margin="0,0,6,0"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveSeeingPercentThreshold}" Minimum="10" Maximum="95" Increment="5" FormatString="0"/>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,90" IsVisible="{Binding !LiveSeeingAutoThreshold}" IsEnabled="{Binding LiveSeeingMonitorEnabled}">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SeeingManualThreshold}" Classes="label" FontSize="11" TextWrapping="Wrap" Margin="0,0,6,0"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveSeeingManualThreshold}" Minimum="0" Maximum="10000" Increment="5" FormatString="0"/>
+                            </Grid>
+                            <TextBlock Text="{Binding LiveSeeingStatusText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppStatusSuccess}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Onglet Dock 3 : Alignement & Correction ADC -->
+                    <Grid ColumnDefinitions="120,10,*" IsVisible="{Binding IsLiveDockAdcTab}">
+                        <controls:AdcAlignmentIndicatorControl Grid.Column="0" Width="106" Height="106" Measurement="{Binding LiveAdcMeasurement}"/>
+                        <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Tr LiveStacking.AdcIndicatorTitle}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource AppTextPrimary}"/>
+                            <WrapPanel Orientation="Horizontal">
+                                <CheckBox Content="{loc:Tr LiveStacking.EnableDigitalAdc}" IsChecked="{Binding LiveEnableDigitalAdc}" FontSize="12" Margin="0,0,14,0"/>
+                                <CheckBox Content="{loc:Tr LiveStacking.AutoDigitalAdc}" IsChecked="{Binding LiveAutoDigitalAdc}" IsEnabled="{Binding LiveEnableDigitalAdc}" FontSize="12"/>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding LiveAdcStatusText}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource AppBadgeFormat}"/>
+                            <TextBlock Text="{Binding LiveAdcDetailsText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppTextSecondary}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Onglet Dock 4 : Graphique de Dérive (Drift Graph) -->
+                    <Grid ColumnDefinitions="*,10,160" IsVisible="{Binding IsLiveDockDriftTab}">
+                        <controls:LiveDriftGraphControl Grid.Column="0" Height="114"
+                                                        HistoryX="{Binding LiveDriftHistoryX}"
+                                                        HistoryY="{Binding LiveDriftHistoryY}"
+                                                        CurrentDx="{Binding LiveDriftCurrentX}"
+                                                        CurrentDy="{Binding LiveDriftCurrentY}"
+                                                        StatsText="{Binding LiveDriftStatsText}"/>
+                        <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Tr LiveStacking.DockDrift}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource AppTextPrimary}"/>
+                            <TextBlock Text="{Binding LiveDriftStatsText}" FontSize="11" Foreground="{DynamicResource AppBadgeFormat}" TextWrapping="Wrap"/>
+                            <Button Content="{loc:Tr LiveStacking.DriftReset}" Command="{Binding ResetLiveDriftGraphCommand}" FontSize="11" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </StackPanel>
+        </Border>
+        </Grid>
 
     </Grid>
 </UserControl>

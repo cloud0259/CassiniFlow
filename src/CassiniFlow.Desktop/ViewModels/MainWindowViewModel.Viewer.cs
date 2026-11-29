@@ -379,7 +379,20 @@ public partial class MainWindowViewModel
         StackingSelectionPreviewText = Loc.Format("Stacking.PreviewSummary", string.Join(" · ", parts));
     }
 
-        public event Action<AstroFrame?, DetectionResult?, double>? PreviewReady;
+    public event Action<AstroFrame?, DetectionResult?, double>? PreviewReady;
+    public event Action<AstroFrame?, AstroFrame?, string?, string?>? LiveSplitPreviewReady;
+
+    internal void RaiseLivePreviewFrame(AstroFrame frame)
+    {
+        _lastProcessedPreviewFrame = frame;
+        PreviewReady?.Invoke(frame, null, 1.0);
+    }
+
+    internal void RaiseLiveSplitPreview(AstroFrame primary, AstroFrame? before, string? leftLabel, string? rightLabel)
+    {
+        _lastProcessedPreviewFrame = primary;
+        LiveSplitPreviewReady?.Invoke(primary, before, leftLabel, rightLabel);
+    }
 
     partial void OnCurrentFrameIndexChanged(int value) => RequestPreviewUpdate(reloadFromDisk: true);
     partial void OnPreviewCroppedOutputChanged(bool value) => RequestPreviewUpdate(reloadFromDisk: false);
