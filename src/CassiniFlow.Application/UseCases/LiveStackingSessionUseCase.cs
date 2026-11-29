@@ -1651,7 +1651,7 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
     {
         if (string.IsNullOrWhiteSpace(prefix)) return fallback;
         var invalid = Path.GetInvalidFileNameChars();
-        Span<char> buf = stackalloc char[prefix.Length];
+        Span<char> buf = prefix.Length <= 256 ? stackalloc char[prefix.Length] : new char[prefix.Length];
         int len = 0;
         foreach (char c in prefix.Trim())
         {

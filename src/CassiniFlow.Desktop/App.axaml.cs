@@ -49,7 +49,7 @@ public partial class App : Avalonia.Application
                 {
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                     {
-                        if (Services?.GetService<MainWindowViewModel>() is { } vm)
+                        if ((ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.DataContext is MainWindowViewModel vm)
                         {
                             vm.ShowError(error);
                         }
@@ -140,14 +140,23 @@ public partial class App : Avalonia.Application
         services.AddSingleton<ILiveCaptureProfileStore, Infrastructure.Serialization.JsonLiveCaptureProfileStore>();
         services.AddSingleton<ICameraProvider, ZwoAsiHardwareCameraDriver>();
         services.AddSingleton<ICameraProvider, OptionalNativeSdkCameraDriver>();
-        services.AddSingleton<ICameraProvider, AscomAlpacaCameraDriver>();
+        services.AddSingleton<AscomAlpacaCameraDriver>(sp =>
+        {
+            var settings = sp.GetRequiredService<IUserSettingsService>().Current;
+            return new AscomAlpacaCameraDriver(settings.AlpacaHost, settings.AlpacaPort);
+        });
+        services.AddSingleton<ICameraProvider>(sp => sp.GetRequiredService<AscomAlpacaCameraDriver>());
         services.AddSingleton<ICameraProvider, LocalVideoCameraDriver>();
         services.AddSingleton<ICameraProvider, SyntheticCameraDriver>();
         services.AddSingleton<ICameraDriver, CompositeCameraDriver>();
         services.AddSingleton<ILiveStackingUseCase, LiveStackingSessionUseCase>();
 
         // Lot 4 : Matériel d'observatoire (Monture, Focuser, Roue à filtres) & Automatisation planétaire
-        services.AddSingleton<AscomAlpacaMountDriver>();
+        services.AddSingleton<AscomAlpacaMountDriver>(sp =>
+        {
+            var settings = sp.GetRequiredService<IUserSettingsService>().Current;
+            return new AscomAlpacaMountDriver(settings.AlpacaHost, settings.AlpacaPort);
+        });
         services.AddSingleton<SimulatedMountDriver>();
         services.AddSingleton<IMountDriver>(sp => new CompositeMountDriver(
         [
@@ -155,7 +164,11 @@ public partial class App : Avalonia.Application
             sp.GetRequiredService<SimulatedMountDriver>()
         ]));
 
-        services.AddSingleton<AscomAlpacaFocuserDriver>();
+        services.AddSingleton<AscomAlpacaFocuserDriver>(sp =>
+        {
+            var settings = sp.GetRequiredService<IUserSettingsService>().Current;
+            return new AscomAlpacaFocuserDriver(settings.AlpacaHost, settings.AlpacaPort);
+        });
         services.AddSingleton<SimulatedFocuserDriver>();
         services.AddSingleton<IFocuserDriver>(sp => new CompositeFocuserDriver(
         [
@@ -164,7 +177,11 @@ public partial class App : Avalonia.Application
         ]));
 
         services.AddSingleton<ZwoEfwFilterWheelDriver>();
-        services.AddSingleton<AscomAlpacaFilterWheelDriver>();
+        services.AddSingleton<AscomAlpacaFilterWheelDriver>(sp =>
+        {
+            var settings = sp.GetRequiredService<IUserSettingsService>().Current;
+            return new AscomAlpacaFilterWheelDriver(settings.AlpacaHost, settings.AlpacaPort);
+        });
         services.AddSingleton<SimulatedFilterWheelDriver>();
         services.AddSingleton<IFilterWheelDriver>(sp => new CompositeFilterWheelDriver(
         [

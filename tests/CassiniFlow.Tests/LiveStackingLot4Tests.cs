@@ -328,4 +328,56 @@ public sealed class LiveStackingLot4Tests
         Assert.IsType<CompositeFilterWheelDriver>(provider.GetRequiredService<IFilterWheelDriver>());
         Assert.IsType<ObservatoryAutomationUseCase>(provider.GetRequiredService<IObservatoryAutomationUseCase>());
     }
+
+    [Fact]
+    public void AllAxamlTranslationKeys_ExistInBothFrenchAndEnglishLocales()
+    {
+        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        if (!Directory.Exists(Path.Combine(repoRoot, "src")))
+        {
+            repoRoot = @"e:\CassiniFlow";
+        }
+
+        string frPath = Path.Combine(repoRoot, "src", "CassiniFlow.Domain", "Localization", "Languages", "fr.json");
+        string enPath = Path.Combine(repoRoot, "src", "CassiniFlow.Domain", "Localization", "Languages", "en.json");
+        using var frDoc = JsonDocument.Parse(File.ReadAllText(frPath));
+        using var enDoc = JsonDocument.Parse(File.ReadAllText(enPath));
+
+        static bool HasPath(JsonElement root, string dottedKey)
+        {
+            JsonElement current = root;
+            foreach (string part in dottedKey.Split('.'))
+            {
+                if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(part, out JsonElement next))
+                {
+                    return false;
+                }
+                current = next;
+            }
+            return current.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(current.GetString());
+        }
+
+        string desktopDir = Path.Combine(repoRoot, "src", "CassiniFlow.Desktop");
+        var regex = new System.Text.RegularExpressions.Regex(@"\{loc:Tr\s+([A-Za-z0-9_.]+)\}");
+        var missing = new List<string>();
+
+        foreach (string axamlFile in Directory.EnumerateFiles(desktopDir, "*.axaml", SearchOption.AllDirectories))
+        {
+            string content = File.ReadAllText(axamlFile);
+            foreach (System.Text.RegularExpressions.Match match in regex.Matches(content))
+            {
+                string key = match.Groups[1].Value;
+                if (!HasPath(frDoc.RootElement, key))
+                {
+                    missing.Add($"fr.json missing '{key}' (from {Path.GetFileName(axamlFile)})");
+                }
+                if (!HasPath(enDoc.RootElement, key))
+                {
+                    missing.Add($"en.json missing '{key}' (from {Path.GetFileName(axamlFile)})");
+                }
+            }
+        }
+
+        Assert.Empty(missing);
+    }
 }

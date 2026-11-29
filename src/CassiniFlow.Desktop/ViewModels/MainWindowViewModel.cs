@@ -74,7 +74,28 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isAutoDetectingPreset;
     private bool _userManuallySelectedPreset;
     [ObservableProperty] private int _maxCpuUsagePercent = 80;
-    [ObservableProperty] private int _cpuWarningThresholdPercent = 85;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CpuWarningThresholdBadgeText))]
+    private int _cpuWarningThresholdPercent = 85;
+
+    public string CpuWarningThresholdBadgeText => Loc.Format("Settings.WarningThresholdBadge", CpuWarningThresholdPercent);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSettingsPerformanceTab), nameof(IsSettingsCamerasTab), nameof(IsSettingsProfilesTab))]
+    private int _settingsCategoryIndex;
+
+    public bool IsSettingsPerformanceTab => SettingsCategoryIndex == 0;
+    public bool IsSettingsCamerasTab => SettingsCategoryIndex == 1;
+    public bool IsSettingsProfilesTab => SettingsCategoryIndex == 2;
+
+    [RelayCommand]
+    public void SetSettingsCategory(string index)
+    {
+        if (int.TryParse(index, out int idx))
+        {
+            SettingsCategoryIndex = Math.Clamp(idx, 0, 2);
+        }
+    }
     [ObservableProperty] private bool _isCpuWarningActive;
     [ObservableProperty] private string _cpuWarningTitle = string.Empty;
     [ObservableProperty] private string _cpuWarningMessage = string.Empty;

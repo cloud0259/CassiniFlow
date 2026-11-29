@@ -24,8 +24,10 @@ internal sealed class AlpacaHardwareClient : IDisposable
         Host = string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim();
         Port = Math.Clamp(port, 1, 65535);
         _ownsHttpClient = httpMessageHandler is null;
-        _http = httpMessageHandler is null ? new HttpClient() : new HttpClient(httpMessageHandler, disposeHandler: false);
-        _http.Timeout = TimeSpan.FromMilliseconds(800);
+        _http = httpMessageHandler is null
+            ? new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromMilliseconds(250) })
+            : new HttpClient(httpMessageHandler, disposeHandler: false);
+        _http.Timeout = TimeSpan.FromMilliseconds(450);
     }
 
     public void ConfigureEndpoint(string host, int port)
@@ -131,7 +133,22 @@ internal sealed class AlpacaHardwareClient : IDisposable
             using var content = new FormUrlEncodedContent(form);
             string url = $"{BaseUrl}/api/v1/{deviceType}/{deviceNumber}/{action}";
             using var response = await _http.PutAsync(url, content, cancellationToken).ConfigureAwait(false);
-            return response.IsSuccessStatusCode;
+            if (!response.IsSuccessStatusCode)
+            {
+                return false;
+            }
+
+            string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("ErrorNumber", out var err) && err.TryGetInt32(out int errCode) && errCode != 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
         catch
         {
@@ -201,7 +218,12 @@ public sealed class AscomAlpacaMountDriver : IMountDriver, IDisposable
             throw new InvalidOperationException($"Unsupported mount id '{mountId}'.");
         }
 
-        await _client.PutAsync("telescope", devNum, "connected", [new("Connected", "true")], cancellationToken).ConfigureAwait(false);
+        bool ok = await _client.PutAsync("telescope", devNum, "connected", [new("Connected", "true")], cancellationToken).ConfigureAwait(false);
+        if (!ok)
+        {
+            return new MountStatus(false, 0, 0, false, false, false, "Connection refused or Alpaca error.");
+        }
+
         _connectedDeviceNumber = devNum;
         return await GetStatusAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -321,7 +343,12 @@ public sealed class AscomAlpacaFocuserDriver : IFocuserDriver, IDisposable
             throw new InvalidOperationException($"Unsupported focuser id '{focuserId}'.");
         }
 
-        await _client.PutAsync("focuser", devNum, "connected", [new("Connected", "true")], cancellationToken).ConfigureAwait(false);
+        bool ok = await _client.PutAsync("focuser", devNum, "connected", [new("Connected", "true")], cancellationToken).ConfigureAwait(false);
+        if (!ok)
+        {
+            return new FocuserStatus(false, 0, _maxStep, false);
+        }
+
         _connectedDeviceNumber = devNum;
         var maxStepVal = await _client.GetValueAsync("focuser", devNum, "maxstep", cancellationToken).ConfigureAwait(false);
         if (maxStepVal is { ValueKind: JsonValueKind.Number } m && m.TryGetInt32(out int parsedMax) && parsedMax > 0)
@@ -420,7 +447,12 @@ public sealed class AscomAlpacaFilterWheelDriver : IFilterWheelDriver, IDisposab
             throw new InvalidOperationException($"Unsupported filter wheel id '{wheelId}'.");
         }
 
-        await _client.PutAsync("filterwheel", devNum, "connected", [new("Connected", "true")], cancellationToken).ConfigureAwait(false);
+        bool ok = await _client.PutAsync("filterwheel", devNum, "connected", [new("Connected", "true")], cancellationToken).ConfigureAwait(false);
+        if (!ok)
+        {
+            return new FilterWheelStatus(false, 0, _filterNames[0], _filterNames, false);
+        }
+
         _connectedDeviceNumber = devNum;
 
         var namesVal = await _client.GetValueAsync("filterwheel", devNum, "names", cancellationToken).ConfigureAwait(false);

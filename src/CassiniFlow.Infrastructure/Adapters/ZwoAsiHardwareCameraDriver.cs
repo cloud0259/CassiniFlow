@@ -16,6 +16,7 @@ public sealed class ZwoAsiHardwareCameraDriver : ICameraProvider, ICameraThermal
     public bool CanHandle(string cameraId) => cameraId.StartsWith(HardwareIdPrefix, StringComparison.OrdinalIgnoreCase);
 
     private readonly object _stateLock = new();
+    private volatile bool _sdkUnavailable;
     private List<CameraDeviceInfo> _knownCameras = [];
     private CameraDeviceInfo? _connectedCamera;
     private CancellationTokenSource? _streamCts;
@@ -77,6 +78,11 @@ public sealed class ZwoAsiHardwareCameraDriver : ICameraProvider, ICameraThermal
 
     public IReadOnlyList<CameraDeviceInfo> DiscoverCameras()
     {
+        if (_sdkUnavailable)
+        {
+            return [];
+        }
+
         var list = new List<CameraDeviceInfo>();
 
         try
@@ -115,6 +121,7 @@ public sealed class ZwoAsiHardwareCameraDriver : ICameraProvider, ICameraThermal
         catch (DllNotFoundException)
         {
             // ASICamera2 non présente sur le système
+            _sdkUnavailable = true;
         }
         catch
         {

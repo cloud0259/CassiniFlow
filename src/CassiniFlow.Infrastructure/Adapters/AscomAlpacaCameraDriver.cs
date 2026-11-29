@@ -44,8 +44,10 @@ public sealed class AscomAlpacaCameraDriver : ICameraProvider, ICameraThermalCon
         _host = string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim();
         _port = Math.Clamp(port, 1, 65535);
         _ownsHttpClient = httpMessageHandler is null;
-        _http = httpMessageHandler is null ? new HttpClient() : new HttpClient(httpMessageHandler, disposeHandler: false);
-        _http.Timeout = TimeSpan.FromMilliseconds(850);
+        _http = httpMessageHandler is null
+            ? new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromMilliseconds(250) })
+            : new HttpClient(httpMessageHandler, disposeHandler: false);
+        _http.Timeout = TimeSpan.FromMilliseconds(450);
     }
 
     public void ConfigureEndpoint(string host, int port)

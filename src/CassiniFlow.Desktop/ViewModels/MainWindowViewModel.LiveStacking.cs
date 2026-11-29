@@ -131,7 +131,7 @@ public partial class MainWindowViewModel
 
         if (!lvc.LoadVideoFile(filePath, out string? error))
         {
-            ShowError(new InvalidOperationException(error ?? "Unable to load video file."));
+            ShowError(new InvalidOperationException(error ?? Loc.Get("LiveStacking.UnableToLoadVideo")));
             return false;
         }
 
@@ -158,7 +158,7 @@ public partial class MainWindowViewModel
             ToggleConnectCamera();
         }
 
-        ViewerStatusText = $"{Path.GetFileName(filePath)} ({state.Width}×{state.Height}, {state.TotalFrames} frames)";
+        ViewerStatusText = Loc.Format("LiveStacking.LocalVideoLoaded", Path.GetFileName(filePath), state.Width, state.Height, state.TotalFrames);
         return true;
     }
 
@@ -375,6 +375,10 @@ public partial class MainWindowViewModel
         if (int.TryParse(index, out int idx))
         {
             LiveLeftTabIndex = Math.Clamp(idx, 0, 2);
+            if (LiveLeftTabIndex == 2 && AvailableMounts.Count == 0 && AvailableFocusers.Count == 0 && AvailableFilterWheels.Count == 0)
+            {
+                _ = RefreshHardwareAsync();
+            }
         }
     }
 
@@ -935,6 +939,18 @@ public partial class MainWindowViewModel
         }
 
         RefreshLiveProfiles();
+        LiveHudCaptureFpsText = Loc.Format("LiveStacking.HudCaptureFps", 0.0);
+        LiveHudStackFpsText = Loc.Format("LiveStacking.HudStackFps", 0.0);
+        LiveHudBufferText = Loc.Format("LiveStacking.HudBuffer", 0, 200);
+        LiveHudAcceptedRejectedText = Loc.Format("LiveStacking.HudAcceptedRejected", 0, 0);
+        LiveHudSeeingText = Loc.Get("LiveStacking.SeeingIdle");
+        LiveHudSensorTempText = Loc.Format("LiveStacking.HudSensorTemp", 20.0);
+        LiveHistogramSaturatedText = Loc.Format("LiveStacking.HistogramSaturated", 0.0);
+        LiveFocusScoreText = Loc.Format("LiveStacking.FocusScore", 0.0);
+        LiveFocusPeakText = Loc.Format("LiveStacking.FocusPeak", 0.0);
+        LiveMountStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+        LiveFilterWheelStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+
         if (_liveStackingUseCase is not null)
         {
             _liveStackingUseCase.DisplayUpdated += OnLiveDisplayUpdated;
@@ -1007,23 +1023,53 @@ public partial class MainWindowViewModel
         });
     }
 
+    private IReadOnlyList<CameraDeviceInfo> _discoveredCameras = Array.Empty<CameraDeviceInfo>();
+    private int _cameraDiscoveryVersion;
+
     partial void OnShowSimulatedCamerasChanged(bool value)
     {
         if (!_initializingLiveSettings)
         {
-            _userSettings.UpdateLiveCameraSettings(value, LiveAutoReconnectCamera, LiveAlpacaHost, LiveAlpacaPort);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    _userSettings.UpdateLiveCameraSettings(value, LiveAutoReconnectCamera, LiveAlpacaHost, LiveAlpacaPort);
+                }
+                catch
+                {
+                    // Ignore transient settings write error
+                }
+            });
         }
+
         if (!IsLiveCameraConnected)
         {
-            RefreshLiveCameras();
+            if (_discoveredCameras.Count == 0)
+            {
+                RefreshLiveCameras();
+            }
+            else
+            {
+                ApplyCameraFilter();
+            }
         }
+
+        _ = RefreshHardwareAsync();
     }
 
     partial void OnLiveAutoReconnectCameraChanged(bool value)
     {
         if (!_initializingLiveSettings)
         {
-            _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, value, LiveAlpacaHost, LiveAlpacaPort);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, value, LiveAlpacaHost, LiveAlpacaPort);
+                }
+                catch { }
+            });
         }
         PushLiveStackingOptionsToEngine();
     }
@@ -1032,7 +1078,14 @@ public partial class MainWindowViewModel
     {
         if (!_initializingLiveSettings)
         {
-            _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, LiveAutoReconnectCamera, value, LiveAlpacaPort);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, LiveAutoReconnectCamera, value, LiveAlpacaPort);
+                }
+                catch { }
+            });
         }
     }
 
@@ -1040,19 +1093,22 @@ public partial class MainWindowViewModel
     {
         if (!_initializingLiveSettings)
         {
-            _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, LiveAutoReconnectCamera, LiveAlpacaHost, value);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, LiveAutoReconnectCamera, LiveAlpacaHost, value);
+                }
+                catch { }
+            });
         }
     }
 
-    [RelayCommand]
-    public void RefreshLiveCameras()
+    private void ApplyCameraFilter()
     {
-        if (_liveStackingUseCase is null) return;
-
-        var discovered = _liveStackingUseCase.DiscoverCameras();
         var filtered = ShowSimulatedCameras
-            ? discovered
-            : discovered.Where(c => !c.IsSimulated || c.IsLocalVideo).ToList();
+            ? _discoveredCameras
+            : _discoveredCameras.Where(c => !c.IsSimulated || c.IsLocalVideo).ToList();
 
         string? prevId = SelectedCamera?.Id;
 
@@ -1064,6 +1120,37 @@ public partial class MainWindowViewModel
 
         SelectedCamera = AvailableCameras.FirstOrDefault(c => c.Id == prevId)
                       ?? AvailableCameras.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    public void RefreshLiveCameras()
+    {
+        if (_liveStackingUseCase is null) return;
+
+        int version = Interlocked.Increment(ref _cameraDiscoveryVersion);
+        var useCase = _liveStackingUseCase;
+
+        _ = Task.Run(() =>
+        {
+            if (Volatile.Read(ref _cameraDiscoveryVersion) != version) return;
+            IReadOnlyList<CameraDeviceInfo> discovered;
+            try
+            {
+                discovered = useCase.DiscoverCameras();
+            }
+            catch
+            {
+                return;
+            }
+            if (Volatile.Read(ref _cameraDiscoveryVersion) != version) return;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Volatile.Read(ref _cameraDiscoveryVersion) != version) return;
+                _discoveredCameras = discovered;
+                ApplyCameraFilter();
+            });
+        });
     }
 
     [RelayCommand]
@@ -1334,7 +1421,7 @@ public partial class MainWindowViewModel
             AutoDigitalAdc = LiveAutoDigitalAdc,
             DisplayGamma = Math.Clamp(LiveDisplayGamma, 0.2, 3.0),
             DisplayBlackPoint8Bit = Math.Clamp(LiveDisplayBlackPoint, 0, 240),
-            DisplayWhitePoint8Bit = Math.Clamp(LiveDisplayWhitePoint, Math.Max(15, LiveDisplayBlackPoint + 5), 255),
+            DisplayWhitePoint8Bit = Math.Clamp(LiveDisplayWhitePoint, Math.Max(15, Math.Clamp(LiveDisplayBlackPoint, 0, 240) + 5), 255),
             IsStackingPaused = IsLiveStackingPaused,
             WhiteBalanceGainR = Math.Clamp(LiveWbGainR, 0.2, 4.0),
             WhiteBalanceGainG = Math.Clamp(LiveWbGainG, 0.2, 4.0),
@@ -1695,6 +1782,7 @@ public partial class MainWindowViewModel
         _serRecordingCts?.Cancel();
         _serRecordingCts?.Dispose();
         _serRecordingCts = null;
+        Interlocked.Increment(ref _cameraDiscoveryVersion);
         _sequenceCts?.Cancel();
         _sequenceCts?.Dispose();
         _sequenceCts = null;
@@ -1711,9 +1799,21 @@ public partial class MainWindowViewModel
             _liveStackingUseCase.StopSession();
             _liveStackingUseCase.DisconnectCamera();
         }
+        if (_observatoryAutomation is { } automation)
+        {
+            _ = Task.Run(async () =>
+            {
+                try { await automation.DisconnectMountAsync().ConfigureAwait(false); } catch { }
+                try { await automation.DisconnectFocuserAsync().ConfigureAwait(false); } catch { }
+                try { await automation.DisconnectFilterWheelAsync().ConfigureAwait(false); } catch { }
+            });
+        }
         IsLiveStackingActive = false;
         IsLiveRecordingSer = false;
         IsLiveCameraConnected = false;
+        IsLiveMountConnected = false;
+        IsLiveFocuserConnected = false;
+        IsLiveFilterWheelConnected = false;
     }
 
     // -----------------------------------------------------------------------
@@ -1723,6 +1823,7 @@ public partial class MainWindowViewModel
     private CancellationTokenSource? _sequenceCts;
     private CancellationTokenSource? _autofocusCts;
     private int _featureTrackingInFlight;
+    private bool _updatingFilterFromHardware;
 
     public ObservableCollection<MountDescriptor> AvailableMounts { get; } = new();
     public ObservableCollection<FocuserDescriptor> AvailableFocusers { get; } = new();
@@ -1731,8 +1832,14 @@ public partial class MainWindowViewModel
     public ObservableCollection<MosaicPanel> MosaicPanels { get; } = new();
 
     [ObservableProperty] private MountDescriptor? _selectedMount;
-    [ObservableProperty] private bool _isLiveMountConnected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectMountButtonText))]
+    private bool _isLiveMountConnected;
     [ObservableProperty] private string _liveMountStatusText = string.Empty;
+
+    public string ConnectMountButtonText => IsLiveMountConnected
+        ? Loc.Get("LiveStacking.HardwareDisconnect")
+        : Loc.Get("LiveStacking.HardwareConnect");
 
     [ObservableProperty] private bool _liveFeatureTrackingEnabled;
     [ObservableProperty] private double _liveFeatureTrackingDeadbandPx = 1.5;
@@ -1740,21 +1847,47 @@ public partial class MainWindowViewModel
     [ObservableProperty] private string _liveFeatureTrackingStatusText = string.Empty;
 
     [ObservableProperty] private FocuserDescriptor? _selectedFocuser;
-    [ObservableProperty] private bool _isLiveFocuserConnected;
-    [ObservableProperty] private int _liveFocuserPosition = 12500;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectFocuserButtonText), nameof(LiveFocuserPositionText), nameof(CanRunAutofocus))]
+    private bool _isLiveFocuserConnected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveFocuserPositionText))]
+    private int _liveFocuserPosition = 12500;
     [ObservableProperty] private int _liveFocuserTargetPosition = 12500;
     [ObservableProperty] private int _liveAutofocusStepRange = 300;
-    [ObservableProperty] private bool _isLiveAutofocusRunning;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRunAutofocus))]
+    private bool _isLiveAutofocusRunning;
     [ObservableProperty] private string _liveAutofocusStatusText = string.Empty;
 
+    public string ConnectFocuserButtonText => IsLiveFocuserConnected
+        ? Loc.Get("LiveStacking.HardwareDisconnect")
+        : Loc.Get("LiveStacking.HardwareConnect");
+
+    public string LiveFocuserPositionText => IsLiveFocuserConnected
+        ? Loc.Format("LiveStacking.FocuserStepPosition", LiveFocuserPosition)
+        : Loc.Get("LiveStacking.HardwareNotConnected");
+
+    public bool CanRunAutofocus => IsLiveFocuserConnected && !IsLiveAutofocusRunning;
+
     [ObservableProperty] private FilterWheelDescriptor? _selectedFilterWheel;
-    [ObservableProperty] private bool _isLiveFilterWheelConnected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectFilterWheelButtonText))]
+    private bool _isLiveFilterWheelConnected;
     [ObservableProperty] private int _selectedFilterSlotIndex;
     [ObservableProperty] private string _liveFilterWheelStatusText = string.Empty;
 
+    public string ConnectFilterWheelButtonText => IsLiveFilterWheelConnected
+        ? Loc.Get("LiveStacking.HardwareDisconnect")
+        : Loc.Get("LiveStacking.HardwareConnect");
+
     [ObservableProperty] private string _liveSequenceSpecText = "L:30, R:30, G:30, B:30";
-    [ObservableProperty] private bool _isLiveSequenceRunning;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartPlanetarySequence))]
+    private bool _isLiveSequenceRunning;
     [ObservableProperty] private string _liveSequenceStatusText = string.Empty;
+
+    public bool CanStartPlanetarySequence => IsLiveStackingActive && !IsLiveSequenceRunning;
 
     [ObservableProperty] private int _liveMosaicColumns = 2;
     [ObservableProperty] private int _liveMosaicRows = 2;
@@ -1806,80 +1939,131 @@ public partial class MainWindowViewModel
     {
         if (_observatoryAutomation is null) return;
 
-        bool includeSim = ShowSimulatedCameras;
-        var mounts = await _observatoryAutomation.DiscoverMountsAsync(includeSim).ConfigureAwait(false);
-        var focusers = await _observatoryAutomation.DiscoverFocusersAsync(includeSim).ConfigureAwait(false);
-        var wheels = await _observatoryAutomation.DiscoverFilterWheelsAsync(includeSim).ConfigureAwait(false);
-
-        Dispatcher.UIThread.Post(() =>
+        try
         {
-            AvailableMounts.Clear();
-            foreach (var m in mounts) AvailableMounts.Add(m);
-            SelectedMount ??= AvailableMounts.FirstOrDefault();
+            bool includeSim = ShowSimulatedCameras;
+            var mountsTask = _observatoryAutomation.DiscoverMountsAsync(includeSim);
+            var focusersTask = _observatoryAutomation.DiscoverFocusersAsync(includeSim);
+            var wheelsTask = _observatoryAutomation.DiscoverFilterWheelsAsync(includeSim);
 
-            AvailableFocusers.Clear();
-            foreach (var f in focusers) AvailableFocusers.Add(f);
-            SelectedFocuser ??= AvailableFocusers.FirstOrDefault();
+            await Task.WhenAll(mountsTask, focusersTask, wheelsTask).ConfigureAwait(false);
 
-            AvailableFilterWheels.Clear();
-            foreach (var w in wheels) AvailableFilterWheels.Add(w);
-            SelectedFilterWheel ??= AvailableFilterWheels.FirstOrDefault();
-        });
+            var mounts = mountsTask.Result;
+            var focusers = focusersTask.Result;
+            var wheels = wheelsTask.Result;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                string? prevMountId = SelectedMount?.Id;
+                AvailableMounts.Clear();
+                foreach (var m in mounts) AvailableMounts.Add(m);
+                SelectedMount = AvailableMounts.FirstOrDefault(m => string.Equals(m.Id, prevMountId, StringComparison.OrdinalIgnoreCase))
+                             ?? AvailableMounts.FirstOrDefault();
+
+                string? prevFocuserId = SelectedFocuser?.Id;
+                AvailableFocusers.Clear();
+                foreach (var f in focusers) AvailableFocusers.Add(f);
+                SelectedFocuser = AvailableFocusers.FirstOrDefault(f => string.Equals(f.Id, prevFocuserId, StringComparison.OrdinalIgnoreCase))
+                               ?? AvailableFocusers.FirstOrDefault();
+
+                string? prevWheelId = SelectedFilterWheel?.Id;
+                AvailableFilterWheels.Clear();
+                foreach (var w in wheels) AvailableFilterWheels.Add(w);
+                SelectedFilterWheel = AvailableFilterWheels.FirstOrDefault(w => string.Equals(w.Id, prevWheelId, StringComparison.OrdinalIgnoreCase))
+                                   ?? AvailableFilterWheels.FirstOrDefault();
+            });
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() => ShowError(ex));
+        }
     }
 
     [RelayCommand]
     public async Task ToggleMountConnectionAsync()
     {
         if (_observatoryAutomation is null) return;
-        if (IsLiveMountConnected)
+        try
         {
-            await _observatoryAutomation.DisconnectMountAsync().ConfigureAwait(false);
+            if (IsLiveMountConnected)
+            {
+                await _observatoryAutomation.DisconnectMountAsync().ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    IsLiveMountConnected = false;
+                    LiveMountStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+                });
+                return;
+            }
+
+            if (SelectedMount is null) return;
+            MountStatus status = await _observatoryAutomation.ConnectMountAsync(SelectedMount.Id).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsLiveMountConnected = status.IsConnected;
+                LiveMountStatusText = status.IsConnected
+                    ? $"RA {status.RightAscensionHours:F2}h • Dec {status.DeclinationDegrees:F2}°"
+                    : (status.Message ?? Loc.Get("LiveStacking.HardwareNotConnected"));
+            });
+        }
+        catch (Exception ex)
+        {
             Dispatcher.UIThread.Post(() =>
             {
                 IsLiveMountConnected = false;
-                LiveMountStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+                LiveMountStatusText = ex.Message;
             });
-            return;
         }
-
-        if (SelectedMount is null) return;
-        MountStatus status = await _observatoryAutomation.ConnectMountAsync(SelectedMount.Id).ConfigureAwait(false);
-        Dispatcher.UIThread.Post(() =>
-        {
-            IsLiveMountConnected = status.IsConnected;
-            LiveMountStatusText = status.IsConnected
-                ? $"RA {status.RightAscensionHours:F2}h • Dec {status.DeclinationDegrees:F2}°"
-                : Loc.Get("LiveStacking.HardwareNotConnected");
-        });
     }
 
     [RelayCommand]
     public async Task ToggleFocuserConnectionAsync()
     {
         if (_observatoryAutomation is null) return;
-        if (IsLiveFocuserConnected)
+        try
         {
-            await _observatoryAutomation.DisconnectFocuserAsync().ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() => IsLiveFocuserConnected = false);
-            return;
-        }
+            if (IsLiveFocuserConnected)
+            {
+                await _observatoryAutomation.DisconnectFocuserAsync().ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() => IsLiveFocuserConnected = false);
+                return;
+            }
 
-        if (SelectedFocuser is null) return;
-        FocuserStatus status = await _observatoryAutomation.ConnectFocuserAsync(SelectedFocuser.Id).ConfigureAwait(false);
-        Dispatcher.UIThread.Post(() =>
+            if (SelectedFocuser is null) return;
+            FocuserStatus status = await _observatoryAutomation.ConnectFocuserAsync(SelectedFocuser.Id).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsLiveFocuserConnected = status.IsConnected;
+                if (status.IsConnected)
+                {
+                    LiveFocuserPosition = status.Position;
+                    LiveFocuserTargetPosition = status.Position;
+                }
+            });
+        }
+        catch (Exception ex)
         {
-            IsLiveFocuserConnected = status.IsConnected;
-            LiveFocuserPosition = status.Position;
-            LiveFocuserTargetPosition = status.Position;
-        });
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsLiveFocuserConnected = false;
+                LiveAutofocusStatusText = ex.Message;
+            });
+        }
     }
 
     [RelayCommand]
     public async Task MoveFocuserAsync()
     {
         if (_observatoryAutomation is null || !IsLiveFocuserConnected) return;
-        FocuserStatus status = await _observatoryAutomation.MoveFocuserToAsync(LiveFocuserTargetPosition).ConfigureAwait(false);
-        Dispatcher.UIThread.Post(() => LiveFocuserPosition = status.Position);
+        try
+        {
+            FocuserStatus status = await _observatoryAutomation.MoveFocuserToAsync(LiveFocuserTargetPosition).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() => LiveFocuserPosition = status.Position);
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() => LiveAutofocusStatusText = ex.Message);
+        }
     }
 
     [RelayCommand]
@@ -1901,16 +2085,27 @@ public partial class MainWindowViewModel
                 new Progress<AutofocusSample>(s => Dispatcher.UIThread.Post(() =>
                 {
                     LiveFocuserPosition = s.Position;
-                    LiveAutofocusStatusText = $"Step {s.Position}: {s.FocusScore:F1}";
+                    LiveAutofocusStatusText = Loc.Format("LiveStacking.AutofocusStepProgress", s.Position, s.FocusScore);
                 })),
                 _autofocusCts.Token).ConfigureAwait(false);
 
             Dispatcher.UIThread.Post(() =>
             {
-                LiveFocuserPosition = result.BestPosition;
-                LiveFocuserTargetPosition = result.BestPosition;
+                if (result.Success)
+                {
+                    LiveFocuserPosition = result.BestPosition;
+                    LiveFocuserTargetPosition = result.BestPosition;
+                }
                 LiveAutofocusStatusText = result.Message;
             });
+        }
+        catch (OperationCanceledException)
+        {
+            Dispatcher.UIThread.Post(() => LiveAutofocusStatusText = Loc.Get("LiveStacking.SequenceCancelled"));
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() => LiveAutofocusStatusText = ex.Message);
         }
         finally
         {
@@ -1922,43 +2117,71 @@ public partial class MainWindowViewModel
     public async Task ToggleFilterWheelConnectionAsync()
     {
         if (_observatoryAutomation is null) return;
-        if (IsLiveFilterWheelConnected)
+        try
         {
-            await _observatoryAutomation.DisconnectFilterWheelAsync().ConfigureAwait(false);
+            if (IsLiveFilterWheelConnected)
+            {
+                await _observatoryAutomation.DisconnectFilterWheelAsync().ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    IsLiveFilterWheelConnected = false;
+                    LiveFilterWheelStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+                });
+                return;
+            }
+
+            if (SelectedFilterWheel is null) return;
+            FilterWheelStatus status = await _observatoryAutomation.ConnectFilterWheelAsync(SelectedFilterWheel.Id).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                _updatingFilterFromHardware = true;
+                try
+                {
+                    IsLiveFilterWheelConnected = status.IsConnected;
+                    AvailableFilterNames.Clear();
+                    foreach (string name in status.FilterNames) AvailableFilterNames.Add(name);
+                    SelectedFilterSlotIndex = status.CurrentSlot;
+                    LiveFilterWheelStatusText = status.IsConnected
+                        ? status.CurrentFilterName
+                        : Loc.Get("LiveStacking.HardwareNotConnected");
+                }
+                finally
+                {
+                    _updatingFilterFromHardware = false;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
             Dispatcher.UIThread.Post(() =>
             {
                 IsLiveFilterWheelConnected = false;
-                LiveFilterWheelStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+                LiveFilterWheelStatusText = ex.Message;
             });
-            return;
         }
-
-        if (SelectedFilterWheel is null) return;
-        FilterWheelStatus status = await _observatoryAutomation.ConnectFilterWheelAsync(SelectedFilterWheel.Id).ConfigureAwait(false);
-        Dispatcher.UIThread.Post(() =>
-        {
-            IsLiveFilterWheelConnected = status.IsConnected;
-            AvailableFilterNames.Clear();
-            foreach (string name in status.FilterNames) AvailableFilterNames.Add(name);
-            SelectedFilterSlotIndex = status.CurrentSlot;
-            LiveFilterWheelStatusText = status.CurrentFilterName;
-        });
     }
 
     partial void OnSelectedFilterSlotIndexChanged(int value)
     {
-        if (_observatoryAutomation is null || !IsLiveFilterWheelConnected || value < 0) return;
+        if (_updatingFilterFromHardware || _observatoryAutomation is null || !IsLiveFilterWheelConnected || value < 0) return;
         _ = Task.Run(async () =>
         {
-            FilterWheelStatus status = await _observatoryAutomation.SelectFilterSlotAsync(value).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() => LiveFilterWheelStatusText = status.CurrentFilterName);
+            try
+            {
+                FilterWheelStatus status = await _observatoryAutomation.SelectFilterSlotAsync(value).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() => LiveFilterWheelStatusText = status.CurrentFilterName);
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.UIThread.Post(() => LiveFilterWheelStatusText = ex.Message);
+            }
         });
     }
 
     [RelayCommand]
     public async Task StartPlanetarySequenceAsync()
     {
-        if (_observatoryAutomation is null || IsLiveSequenceRunning) return;
+        if (_observatoryAutomation is null || !IsLiveStackingActive || IsLiveSequenceRunning) return;
 
         var steps = ParsePlanetarySequenceSpec(LiveSequenceSpecText, AvailableFilterNames);
         if (steps.Count == 0) return;
@@ -1980,7 +2203,7 @@ public partial class MainWindowViewModel
                 UseWinJuposNaming = LiveSerUseWinJuposNaming,
                 WinJuposTargetName = LiveSerWinJuposTarget,
                 WriteCameraSettingsSidecar = LiveSerWriteSidecar,
-                OutputDirectory = string.IsNullOrWhiteSpace(LiveOutputDirectory) ? Path.GetTempPath() : LiveOutputDirectory,
+                OutputDirectory = GetEffectiveLiveOutputDirectory(),
                 FilePrefix = string.IsNullOrWhiteSpace(LiveFilePrefix) ? "CassiniSeq" : LiveFilePrefix
             };
 
@@ -1995,7 +2218,11 @@ public partial class MainWindowViewModel
         }
         catch (OperationCanceledException)
         {
-            Dispatcher.UIThread.Post(() => LiveSequenceStatusText = "Sequence cancelled.");
+            Dispatcher.UIThread.Post(() => LiveSequenceStatusText = Loc.Get("LiveStacking.SequenceCancelled"));
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() => LiveSequenceStatusText = ex.Message);
         }
         finally
         {
@@ -2023,7 +2250,7 @@ public partial class MainWindowViewModel
         MosaicPanels.Clear();
         foreach (MosaicPanel p in grid) MosaicPanels.Add(p);
         LiveMosaicCurrentIndex = 0;
-        LiveMosaicStatusText = $"{grid.Count} panels ({LiveMosaicColumns}×{LiveMosaicRows})";
+        LiveMosaicStatusText = Loc.Format("LiveStacking.MosaicGridBuilt", grid.Count, LiveMosaicColumns, LiveMosaicRows);
     }
 
     [RelayCommand]
@@ -2032,13 +2259,20 @@ public partial class MainWindowViewModel
         if (_observatoryAutomation is null || MosaicPanels.Count == 0) return;
         if (LiveMosaicCurrentIndex >= MosaicPanels.Count) LiveMosaicCurrentIndex = 0;
 
-        MosaicPanel panel = MosaicPanels[LiveMosaicCurrentIndex];
-        await _observatoryAutomation.SlewToMosaicPanelAsync(panel).ConfigureAwait(false);
-        Dispatcher.UIThread.Post(() =>
+        try
         {
-            LiveMosaicStatusText = $"Panel {panel.Index + 1}/{MosaicPanels.Count} (R{panel.Row + 1}C{panel.Column + 1})";
-            LiveMosaicCurrentIndex++;
-        });
+            MosaicPanel panel = MosaicPanels[LiveMosaicCurrentIndex];
+            await _observatoryAutomation.SlewToMosaicPanelAsync(panel).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                LiveMosaicStatusText = Loc.Format("LiveStacking.MosaicPanelProgress", panel.Index + 1, MosaicPanels.Count, panel.Row + 1, panel.Column + 1);
+                LiveMosaicCurrentIndex++;
+            });
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() => LiveMosaicStatusText = ex.Message);
+        }
     }
 
     private static IReadOnlyList<PlanetarySequenceStep> ParsePlanetarySequenceSpec(string spec, IReadOnlyList<string> wheelFilters)

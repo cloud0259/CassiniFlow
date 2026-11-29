@@ -80,7 +80,6 @@ public sealed class OptionalNativeSdkCameraDriver : ICameraProvider
     public IReadOnlyList<CameraDeviceInfo> DiscoverCameras()
     {
         // Aucun périphérique physique retourné si aucun SDK natif tiers n'est installé/connecté
-        _ = GetAvailableNativeVendors();
         return [];
     }
 

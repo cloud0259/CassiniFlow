@@ -74,7 +74,7 @@ public sealed class LocalVideoCameraDriver : ICameraProvider, ILocalVideoPlaybac
 
         string label = info is not null
             ? $"Local Video ({Path.GetFileName(info.FilePath)} - {info.Width}×{info.Height})"
-            : "Local Video / SER Playback (Test Camera)";
+            : "Local Video / SER Playback";
 
         bool isColor = info is null
             || info.IsBayerRaw

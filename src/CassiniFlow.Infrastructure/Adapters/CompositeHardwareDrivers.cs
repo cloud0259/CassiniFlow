@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Ports.Outbound;
 
@@ -9,7 +10,7 @@ namespace CassiniFlow.Infrastructure.Adapters;
 public sealed class CompositeMountDriver : IMountDriver
 {
     private readonly IReadOnlyList<IMountDriver> _providers;
-    private readonly Dictionary<string, IMountDriver> _idMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, IMountDriver> _idMap = new(StringComparer.OrdinalIgnoreCase);
     private IMountDriver? _active;
 
     public CompositeMountDriver(IEnumerable<IMountDriver> providers)
@@ -19,13 +20,16 @@ public sealed class CompositeMountDriver : IMountDriver
 
     public async Task<IReadOnlyList<MountDescriptor>> DiscoverAsync(bool includeSimulated, CancellationToken cancellationToken = default)
     {
+        IReadOnlyList<MountDescriptor>[] results = await Task.WhenAll(
+            _providers.Select(p => p.DiscoverAsync(includeSimulated, cancellationToken))).ConfigureAwait(false);
+
         var all = new List<MountDescriptor>();
         _idMap.Clear();
 
-        foreach (IMountDriver provider in _providers)
+        for (int i = 0; i < _providers.Count; i++)
         {
-            IReadOnlyList<MountDescriptor> found = await provider.DiscoverAsync(includeSimulated, cancellationToken).ConfigureAwait(false);
-            foreach (MountDescriptor item in found)
+            IMountDriver provider = _providers[i];
+            foreach (MountDescriptor item in results[i])
             {
                 if (!includeSimulated && item.IsSimulated)
                 {
@@ -89,7 +93,7 @@ public sealed class CompositeMountDriver : IMountDriver
 public sealed class CompositeFocuserDriver : IFocuserDriver
 {
     private readonly IReadOnlyList<IFocuserDriver> _providers;
-    private readonly Dictionary<string, IFocuserDriver> _idMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, IFocuserDriver> _idMap = new(StringComparer.OrdinalIgnoreCase);
     private IFocuserDriver? _active;
 
     public CompositeFocuserDriver(IEnumerable<IFocuserDriver> providers)
@@ -99,13 +103,16 @@ public sealed class CompositeFocuserDriver : IFocuserDriver
 
     public async Task<IReadOnlyList<FocuserDescriptor>> DiscoverAsync(bool includeSimulated, CancellationToken cancellationToken = default)
     {
+        IReadOnlyList<FocuserDescriptor>[] results = await Task.WhenAll(
+            _providers.Select(p => p.DiscoverAsync(includeSimulated, cancellationToken))).ConfigureAwait(false);
+
         var all = new List<FocuserDescriptor>();
         _idMap.Clear();
 
-        foreach (IFocuserDriver provider in _providers)
+        for (int i = 0; i < _providers.Count; i++)
         {
-            IReadOnlyList<FocuserDescriptor> found = await provider.DiscoverAsync(includeSimulated, cancellationToken).ConfigureAwait(false);
-            foreach (FocuserDescriptor item in found)
+            IFocuserDriver provider = _providers[i];
+            foreach (FocuserDescriptor item in results[i])
             {
                 if (!includeSimulated && item.IsSimulated)
                 {
@@ -166,7 +173,7 @@ public sealed class CompositeFocuserDriver : IFocuserDriver
 public sealed class CompositeFilterWheelDriver : IFilterWheelDriver
 {
     private readonly IReadOnlyList<IFilterWheelDriver> _providers;
-    private readonly Dictionary<string, IFilterWheelDriver> _idMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, IFilterWheelDriver> _idMap = new(StringComparer.OrdinalIgnoreCase);
     private IFilterWheelDriver? _active;
 
     public CompositeFilterWheelDriver(IEnumerable<IFilterWheelDriver> providers)
@@ -176,13 +183,16 @@ public sealed class CompositeFilterWheelDriver : IFilterWheelDriver
 
     public async Task<IReadOnlyList<FilterWheelDescriptor>> DiscoverAsync(bool includeSimulated, CancellationToken cancellationToken = default)
     {
+        IReadOnlyList<FilterWheelDescriptor>[] results = await Task.WhenAll(
+            _providers.Select(p => p.DiscoverAsync(includeSimulated, cancellationToken))).ConfigureAwait(false);
+
         var all = new List<FilterWheelDescriptor>();
         _idMap.Clear();
 
-        foreach (IFilterWheelDriver provider in _providers)
+        for (int i = 0; i < _providers.Count; i++)
         {
-            IReadOnlyList<FilterWheelDescriptor> found = await provider.DiscoverAsync(includeSimulated, cancellationToken).ConfigureAwait(false);
-            foreach (FilterWheelDescriptor item in found)
+            IFilterWheelDriver provider = _providers[i];
+            foreach (FilterWheelDescriptor item in results[i])
             {
                 if (!includeSimulated && item.IsSimulated)
                 {
