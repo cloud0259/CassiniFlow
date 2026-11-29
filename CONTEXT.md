@@ -1,62 +1,57 @@
 # CONTEXTE DU PROJET — CassiniFlow
 
 ## 1. Présentation Générale
-**CassiniFlow** est une application moderne, haute performance et multiplateforme (.NET 10 / C# 14 / Avalonia UI / CLI) dédiée au prétraitement des séquences d'imagerie planétaire, lunaire et solaire (*lucky imaging*).
+**CassiniFlow** est une suite logicielle moderne, haute performance et multiplateforme (**.NET 10 / C# 14 / Avalonia UI 12.1.5 / CLI**) dédiée à l'imagerie astronomique planétaire, lunaire et solaire (*lucky imaging* hors-ligne, empilement multi-zones, *Live Stacking* en temps réel et automatisation d'observatoire).
 
-Le projet permet d'ingérer des séquences brutes (vidéos volumineuses, rafales d'images FITS/SER), de détecter, centrer et stabiliser les planètes ou disques solaires/lunaires, d'estimer et de classer la qualité de chaque image (turbulence atmosphérique / seeing), de filtrer les meilleures poses, d'appliquer des calibrations (dark/flat/hot pixels) et d'exporter le flux optimisé vers des logiciels d'empilement (AutoStakkert!, Registax, Siril).
+L'application gère l'ingestion de séquences brutes volumineuses (SER, FITS, AVI/MP4/MOV) ou de flux caméras en direct (ZWO ASI, ASCOM Alpaca), la détection/centrage, l'analyse du seeing, le tri qualité, la calibration (Dark/Flat/Flat-Dark), la dérotation de champ 2D (Alt-Az / Dobson), l'empilement multi-zones (avec Drizzle et ondelettes temps réel), l'export FITS/TIFF/PNG/SER et le pilotage matériel (monture, focuser, roue à filtres).
 
 ---
 
 ## 2. État Actuel & Fonctionnalités Implémentées
 
+### Modes de Workflow (4 modes)
+1. **Prétraitement seul** (`PreProcessingOnly`) : stabilisation, débayérisation, calibration, tri qualité et export SER/FITS/TIFF.
+2. **Empilement seul** (`StackingOnly`) : alignement multi-points (AP) et empilement avec Drizzle sur séquences brutes ou prétraitées.
+3. **Flux direct tout-en-un** (`DirectStreamAllInOne`) : prétraitement et empilement multi-zones enchaînés.
+4. **Live Stacking *(Preview)*** (`LiveStacking`) : acquisition caméra ou relecture vidéo locale en direct, empilement glissant Top-K, traitement par ondelettes temps réel, dock d'analyse et automatisation matériel.
+
 ### Formats & Codecs (Entrées / Sorties)
-- **SER (Lucam Recorder format)** :
-  - Lecteur et encodeur haute performance 8-bit et 16-bit (Mono, RGB, Bayer RAW).
-  - Gestion des en-têtes complets et des horodatages UTC précis par frame (trailer timestamps).
-- **FITS (Flexible Image Transport System)** :
-  - Support de lecture et d'écriture de fichiers d'astronomie FITS mono et couleur 16-bit.
-- **Flux Vidéos Universels (AVI, MP4, MOV, etc.)** :
-  - Décodage haute vitesse via OpenCV (`OpenCvSharp4`).
-  - Fallback et transcodage avec le backend FFmpeg CLI.
-- **Formats d'image standards** : BMP, séquences d'images.
-- **Intégration WinJUPOS** :
-  - Génération automatique des noms de fichiers normés WinJUPOS (`YYYY-MM-DD-HHMM_S-System`) pour la dé-rotation planétaire.
+- **SER (Lucam Recorder)** : lecture/écriture haute performance 8-bit et 16-bit (Mono, RGB, Bayer RAW) avec horodatages UTC par trame (SER v3).
+- **FITS** : lecture et écriture FITS mono et couleur 16-bit / 32-bit.
+- **TIFF & PNG** : export TIFF 16-bit (brut et accentué aux ondelettes) et aperçus PNG 8-bit.
+- **Flux Vidéos Universels (AVI, MP4, MOV)** : décodage via `OpenCvSharp4` et transcodage/fallback via `FFmpeg` CLI.
+- **WinJUPOS & Sidecars** : génération de noms de fichiers normés WinJUPOS (`YYYY-MM-DD-HHMM_S-System`) et sidecars `.CameraSettings.txt`.
 
-### Moteur de Traitement Algorithmique
-- **Débayérisation (Démosaïçage RAW)** :
-  - Support complet des matrices RGGB, BGGR, GBRG, GRBG.
-  - Algorithmes : Bilinéaire rapide, Haute Qualité (HQ Linear), Malvar-He-Cutler (gradient-corrected).
-- **Détection & Centrage Planétaire** :
-  - Détection automatique du limbe planétaire et estimation du centre de gravité (Center of Gravity - CoG).
-  - Algorithme de détection et mesure du diamètre apparent de la planète en pixels (`PlanetSizeAnalyzer`).
-  - Centrage dynamique de la cible avec rejet automatique des trames sans planète ou surexposées.
-- **Sélection & Tri par Qualité (Seeing Atmospheric Grading)** :
-  - Variance laplacienne, énergie de gradient et détection des détails fins (`QualityAlgorithm.GradientSharpness`).
-  - Tri haute performance par tas min borné (*Single-Pass Bounded Top-K Min-Heap*) pour limiter la consommation mémoire à moins de 900 Mo même sur des milliers de frames.
-- **Recadrage & Stabilisation** :
-  - Recadrage centré dynamique ou fixe (ex: 512x512, 800x800).
-  - Alignement de rotation automatique (`AutoRotationAligner`).
-- **Calibration** :
-  - Soustraction de Master Dark, division par Master Flat, élimination des pixels chauds (*Hot Pixels*).
-- **Modes d'Exécution** :
-  - **Batch Mode** : Traitement individuel fichier par fichier.
-  - **Join Mode** : Fusion de plusieurs fichiers d'observation consécutifs en un seul fichier SER/AVI horodaté.
-- **Compatibilité Profils / Options** :
-  - Sérialisation et désérialisation complète des profils de configuration (`ProfileSerializer`).
-  - Support des arguments en ligne de commande dérivés du profil.
+### Moteur Hors-Ligne & Empilement Multi-Zones
+- **Débayérisation** : matrices `RGGB`, `BGGR`, `GBRG`, `GRBG` (Bilinéaire, HQ Linear, Malvar-He-Cutler).
+- **Détection, Centrage & Dérotation de champ 2D** :
+  - Détection du limbe, centre de gravité sub-pixel (CoG), mesure du diamètre apparent (`PlanetSizeAnalyzer`) et alignement rotationnel (`AutoRotationAligner`).
+  - **Dérotation de champ 2D Alt-Az / Dobson** (`FieldDerotationEngine`) : calcul exact de l'angle parallactique $q(t) - q(t_{\text{ref}})$ avec prise en charge de la parité miroir optique (`IsMirrorInverted`).
+- **Timeline Qualité & Rétention Unifiée** :
+  - Scan rapide multi-algorithmes (*Gradient*, *Histogramme de crête*), graphique temporel/trié (`QualityTimelineUseCase`) et tas min borné (*Single-Pass Bounded Top-K Min-Heap*, < 900 Mo RAM).
+  - Règles de rétention unifiées (`FrameRetentionRule`) par pourcentage ou nombre fixe de trames (Tiers 1 à 3).
+- **Empilement Multi-Zones & Comparateur** :
+  - Grille AP multi-échelle adaptative avec élagage du fond de ciel et persistance par vidéo.
+  - **Drizzle 1.5× / 3.0×**, normalisation et comparateur de tiers empilés (*Frame Comparator*).
+- **Calibration & Modes Batch / Join** : Master Dark, Master Flat, Flat-Dark, suppression pixels chauds, modes *Lot* et *Fusion*.
 
-### Interfaces Utilisateur
-- **CassiniFlow.Desktop (Avalonia UI 11.2)** :
-  - Interface moderne réactive sous pattern MVVM (CommunityToolkit.Mvvm).
-  - Support natif Windows et Linux (testé WSL2/WSLg Ubuntu 24.04).
-  - Contrôle d'affichage temps réel `AstroViewerControl` avec zoom, pan et réticules de centrage.
-  - Système de bilinguisme dynamique complet Français / Anglais (`Loc.cs`).
-- **CassiniFlow.Cli** :
-  - Exécutable CLI pour l'automatisation en script et batch headless.
+### Live Stacking Studio *(Preview)* (Lots 1 à 4)
+- **Lot 1 — Cœur Live & Ondelette** : buffer glissant Top-K, Sigma-Clipping, alignement hybride CoG/Surface, ondelettes À Trous 6 niveaux (`L1–L6`) avec comparaison Avant/Après, filtre bilatéral, déconvolution RL/Wiener, solaire H-Alpha, Histogramme RVB (Auto-Stretch, Auto-WB), Focus Assistant (5 stratégies), Moniteur de Seeing (auto-seuil & déclencheur SER), indicateur/correction ADC, calibration Live et enregistrement `.SER` avancé avec `EmergencySave`.
+- **Lot 2 — Viewer, Cadrage & Display FX** : ROI souris + Auto-ROI Tracking, lecture pixel temps réel, réticules & analyseur de collimation, effets d'affichage (canaux, négatif, miroirs, rotation), Ghost Overlay et Drift Graph.
+- **Lot 3 — Caméras, Thermique & Profils** : ZWO ASI natif, **ASCOM Alpaca Camera REST** multiplateforme, détection optionnelle SDKs tiers, lecteur vidéo local (`LocalVideoCameraDriver`), contrôle thermique TEC (`ICameraThermalControl`), profils JSON (`JsonLiveCaptureProfileStore`), reconnexion USB automatique, simulateurs masqués par défaut (`ShowSimulatedCameras == false`).
+- **Lot 4 — Matériel d'Observatoire & Automatisation** : Monture, Focuser et Roue à filtres via **ASCOM Alpaca REST** et **ZWO EFW** natif (+ simulateurs complets), *Feature Tracking* en boucle fermée, Autofocus courbe en V (`AutofocusVCurveFitter`), Séquenceur planétaire L-R-G-B et Planificateur de mosaïque en serpentin (`MosaicGridPlanner`).
+
+### Interfaces Utilisateur & Ergonomie
+- **CassiniFlow.Desktop (Avalonia 12.1.5)** :
+  - Pattern MVVM (`CommunityToolkit.Mvvm`), support natif Windows et Linux (WSLg).
+  - Viewers isolés par mode (`AstroViewerControl` avec `IsLiveViewer`), barre de workflow verrouillable pendant les sessions actives, menu principal dynamique selon le mode/état.
+  - Thèmes *Deep Space (Sombre)*, *Clean Lab (Clair)* et *Night Vision (Rouge)*.
+  - Bilinguisme FR/EN (`Loc.cs`), fenêtre Paramètres repensée à barre latérale (*Performances & CPU*, *Caméras & Matériel*, *Profils & Données*), Import/Export de profils, tutoriel interactif et badges d'aide `?` (`HelpBadge`) sans clignotement sur tous les accordéons.
+- **CassiniFlow.Cli** : exécutable CLI pour l'automatisation en script et batch headless.
 
 ### Architecture Hexagonale & DDD
-- **`CassiniFlow.Domain`** : Entités (`AstroFrame`), Value Objects (`Centroid`, `FrameDimensions`, `QualityScore`, `CropRegion`), Domain Services purs sans framework (`ImageProcessor`, `StabilisationAndQualityEngine`, `PlanetSizeAnalyzer`, `AutoRotationAligner`), Ports Inbound et Outbound.
-- **`CassiniFlow.Application`** : Use cases (`RunPipelineUseCase`, `PreviewFrameUseCase`, `MeasurePlanetUseCase`, `MeasureOrientationUseCase`), Pipeline Pattern composable (`FrameProcessingPipeline`).
-- **`CassiniFlow.Infrastructure`** : Codecs (`SerFile`, `FitsFile`, `BmpAndAviWriter`), Adapters (`UniversalMediaReader`, `FfmpegCliBackend`, `PipelineRunner`), Factories (`MediaReaderFactory`, `MediaWriterFactory`), `WinJuposHelper`, `ProfileSerializer`.
+- **`CassiniFlow.Domain`** : Entités (`AstroFrame`, `LiveStackingModels`, `LiveLot3Models`, `LiveLot4Models`), Services purs sans framework (`ImageProcessor`, `StabilisationAndQualityEngine`, `PlanetSizeAnalyzer`, `AutoRotationAligner`, `FieldDerotationEngine`, `LiveStackingEngine`, `PlanetaryAutomationServices`), Ports Inbound et Outbound.
+- **`CassiniFlow.Application`** : Use cases (`RunPipelineUseCase`, `PreviewFrameUseCase`, `MeasurePlanetUseCase`, `MeasureOrientationUseCase`, `QualityTimelineUseCase`, `LiveStackingSessionUseCase`, `ObservatoryAutomationUseCase`).
+- **`CassiniFlow.Infrastructure`** : Codecs (`SerFile`, `FitsFile`, `BmpAndAviWriter`), Adapters (`UniversalMediaReader`, `FfmpegCliBackend`, `PipelineRunner`, `MultiZoneStackingPipelineRunner`, `ZwoAsiHardwareCameraDriver`, `ZwoEfwFilterWheelDriver`, `AscomAlpacaCameraDriver`, `AscomAlpacaHardwareAdapters`, `LocalVideoCameraDriver`, `SyntheticCameraDriver`, `SimulatedObservatoryHardware`), Serialization (`ProfileSerializer`, `JsonLiveCaptureProfileStore`, `WinJuposHelper`).
 - **`CassiniFlow.Desktop` & `CassiniFlow.Cli`** : Driving adapters.
-- **`CassiniFlow.Tests`** : Tests unitaires xUnit.
+- **`CassiniFlow.Tests`** : 280 tests unitaires et d'intégration xUnit (incluant parité FR/EN et validation automatique des clés `.axaml`).

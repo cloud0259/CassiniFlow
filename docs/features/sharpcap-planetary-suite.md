@@ -1,4 +1,4 @@
-# FEUILLE DE ROUTE — SUITE PLANÉTAIRE INSPIRÉE DE SHARPCAP (LOTS 1 À 4)
+# FEUILLE DE ROUTE — SUITE PLANÉTAIRE TEMPS RÉEL (LOTS 1 À 4)
 
 > **Document de Feuille de Route & Suivi d'Implémentation**  
 > **Branche cible** : `feat/issue-83-live-stacking`  
@@ -10,16 +10,16 @@
 ## 1. Vision & Contexte Stratégique
 
 ### 1.1 Objectif de la Suite Planétaire
-**CassiniFlow** dispose déjà d'un moteur de prétraitement *lucky imaging* hors-ligne (codecs SER/FITS/vidéo, détection planétaire, tri qualité, calibration et export WinJUPOS) ainsi que d'une première base de Live Stacking (`LiveStackingEngine`, `LiveStackingSessionUseCase`, `ZwoAsiHardwareCameraDriver`, `LocalVideoCameraDriver`, `SyntheticCameraDriver`).
+**CassiniFlow** dispose déjà d'un moteur de prétraitement *lucky imaging* hors-ligne (codecs SER/FITS/vidéo, détection planétaire, tri qualité, calibration et nommage astronomique horodaté) ainsi que d'une première base de Live Stacking (`LiveStackingEngine`, `LiveStackingSessionUseCase`, `ZwoAsiHardwareCameraDriver`, `LocalVideoCameraDriver`, `SyntheticCameraDriver`).
 
-Cette feuille de route structure l'évolution de CassiniFlow vers une **suite complète d'acquisition et d'analyse planétaire en temps réel**, inspirée des standards ergonomiques de **SharpCap**, tout en restant multiplateforme (Windows / Linux), 100 % bilingue (FR/EN) et conforme à l'architecture hexagonale du dépôt.
+Cette feuille de route structure l'évolution de CassiniFlow vers une **suite complète d'acquisition et d'analyse planétaire en temps réel**, selon les standards ergonomiques d'**acquisition planétaire temps réel**, tout en restant multiplateforme (Windows / Linux), 100 % bilingue (FR/EN) et conforme à l'architecture hexagonale du dépôt.
 
 ### 1.2 Découpage Macroscopique (Lots 1 → 4)
 
 | Lot | Intitulé | Périmètre fonctionnel clé | Statut | Priorité |
 | :--- | :--- | :--- | :--- | :--- |
 | **Étape 0** | Prérequis & Checkpoint Git | Commit local propre sur `feat/issue-83-live-stacking` (`89568d6`), exclusions `.stitch/` et artefacts lourds | **Terminé** | Prérequis |
-| **Lot 1** | **Cœur Planétaire & Live Stacking** | Analyse Live (Histogramme RGB, Auto-Stretch, Auto-WB, Over-Exposed, Pause), Focus Assistant (5 stratégies), Seeing Monitor (auto-seuil & déclencheur), Indicateur visuel ADC, Calibration Live (Dark/Flat/Hot-Cold/Banding), Améliorations non-destructives (Bilatéral, Déconvolution RL/Wiener, H-Alpha), Capture SER avancée (limites, séquences, WinJUPOS, `.CameraSettings.txt`, `EmergencySave`), UI Avalonia NightVision-safe & FR/EN, Tests xUnit & `Saturn.ser` | **Terminé ✅** | **P0** |
+| **Lot 1** | **Cœur Planétaire & Live Stacking** | Analyse Live (Histogramme RGB, Auto-Stretch, Auto-WB, Over-Exposed, Pause), Focus Assistant (5 stratégies), Seeing Monitor (auto-seuil & déclencheur), Indicateur visuel ADC, Calibration Live (Dark/Flat/Hot-Cold/Banding), Améliorations non-destructives (Bilatéral, Déconvolution RL/Wiener, H-Alpha), Capture SER avancée (limites, séquences, nommage horodaté UTC, `.CameraSettings.txt`, `EmergencySave`), UI Avalonia NightVision-safe & FR/EN, Tests xUnit & `Saturn.ser` | **Terminé ✅** | **P0** |
 | **Lot 2** | **Viewer, Cadrage & Display FX** | ROI souris + Auto-ROI Tracking, Pixel Readout temps réel, Réticules & Collimation, Display FX (canaux, Négatif, Flip H/V, Rotation, Ghosted Image), Drift Graph | **Terminé ✅** | P1 |
 | **Lot 3** | **Caméras & Profils** | ASCOM Alpaca Camera REST cross-platform, SDKs natifs optionnels (Player One, QHY, ToupTek, SVBony), gestion thermique TEC, Profils de capture, reconnexion USB automatique, simulateurs complets & option simulateurs dans Paramètres (désactivée par défaut) | **Terminé ✅** | P1 |
 | **Lot 4** | **Matériel & Automatisation Planétaire** | ASCOM Alpaca + ZWO EFW (Monture, Focuser, Roue à filtres) + simulateurs complets, Feature Tracking, Autofocus courbe en V, Séquenceur Planétaire, Mosaïque Lunaire/Solaire | **Terminé ✅** | P2 |
@@ -59,7 +59,7 @@ Le **Lot 1** constitue le noyau temps réel indispensable à une session d'acqui
           ▼ (Si !IsStackingPaused)                                    ▼ (Flux brut calibré)
 [3. Empilement & Dérotation / ADC]                         [4. Capture SER Avancée]
    (LiveStackingEngine : Alignement,                          (LiveStackingSessionUseCase :
-    Sigma Clipping, Rolling Buffer)                            Limites, Séquences, WinJUPOS,
+    Sigma Clipping, Rolling Buffer)                            Limites, Séquences, Nommage UTC,
           │                                                    Seeing Gate, .CameraSettings.txt,
           ▼                                                    EmergencySave)
 [5. Améliorations Non-Destructives Affichage]
@@ -79,7 +79,7 @@ Le **Lot 1** constitue le noyau temps réel indispensable à une session d'acqui
 | **1.2** | Focus Assistant (5 stratégies), Seeing Monitor & Indicateur ADC | `[x]` Terminé | `Domain` (`LiveAnalysisServices.cs`, `AtmosphericDispersionCorrector.cs`, `LiveStackingModels.cs`) |
 | **1.3** | Calibration Live (Dark, Flat, Hot/Cold, Banding H/V) | `[x]` Terminé | `Domain` (`LiveCalibrationProcessor.cs`, `MasterFrameAccumulator.cs`, `ImageProcessor.cs`, `LiveStackingEngine.cs`) |
 | **1.4** | Améliorations Non-Destructives (Bilatéral, Déconvolution, H-Alpha) | `[x]` Terminé | `Domain` (`LiveEnhancementProcessor.cs`, `LiveStackingEngine.cs`, `LiveStackingModels.cs`) |
-| **1.5** | Capture SER Avancée, Sidecar `.CameraSettings.txt`, WinJUPOS & `EmergencySave` | `[x]` Terminé | `Domain` (Ports & `WinJuposHelper.cs`), `Application` (`LiveStackingSessionUseCase.cs`), `Infrastructure` (`SerRecorderFactoryAdapter.cs`) |
+| **1.5** | Capture SER Avancée, Sidecar `.CameraSettings.txt`, Nommage horodaté UTC & `EmergencySave` | `[x]` Terminé | `Domain` (Ports & helper de nommage horodaté), `Application` (`LiveStackingSessionUseCase.cs`), `Infrastructure` (`SerRecorderFactoryAdapter.cs`) |
 | **1.6** | UI Avalonia NightVision-Safe, Contrôles Custom & Traductions FR/EN | `[x]` Terminé | `Desktop` (`Controls/*`, `Views/*`, `MainWindowViewModel.LiveStacking.cs`), `Domain/Localization/Languages/{fr,en}.json` |
 | **1.7** | Tests Automatisés xUnit, Build 0 Warning & Vérification `Saturn.ser` | `[x]` Terminé | `Tests` (`tests/CassiniFlow.Tests/LiveStackingLot1Tests.cs`), vérification `D:\Astro\test\2026-10-01-2238_8-Saturn.ser` |
 
@@ -129,13 +129,13 @@ Le **Lot 1** constitue le noyau temps réel indispensable à une session d'acqui
   - Exécution strictement **non-destructive** dans `LiveStackingEngine.RenderDisplayFrame` (utilisation de buffers `ArrayPool<float>.Shared`, sans jamais modifier les frames accumulées ni le flux SER enregistré).
 
 #### Tâche 1.5 — Capture SER Avancée & Robustesse (`[ ]` En cours)
-- [ ] **Contrats & Services (`ILiveStackingUseCase.cs`, `ISerRecorderFactory.cs`, `WinJuposHelper.cs`)** :
+- [ ] **Contrats & Services (`ILiveStackingUseCase.cs`, `ISerRecorderFactory.cs`, helper de nommage horodaté)** :
   - Configuration structurée `SerCaptureOptions` dans `CassiniFlow.Domain`.
-  - Promotion d'un helper pur `WinJuposHelper` dans `CassiniFlow.Domain` (avec délégation conservée côté `Infrastructure` pour compatibilité ascendante) afin de respecter la frontière `Application` → `Domain` uniquement.
+  - Promotion d'un helper pur de nommage astronomique horodaté dans `CassiniFlow.Domain` (avec délégation conservée côté `Infrastructure` pour compatibilité ascendante) afin de respecter la frontière `Application` → `Domain` uniquement.
 - [ ] **Orchestration (`LiveStackingSessionUseCase.cs` & `SerRecorderFactoryAdapter.cs`)** :
   - Modes de limite : `Unlimited`, `FrameLimited` (nombre max de frames), `TimeLimited` (durée max en secondes).
   - **Séquences multi-captures** : enregistrement automatique de $N$ vidéos consécutives avec pause inter-capture configurable.
-  - **Nommage automatique WinJUPOS** (`YYYY-MM-DD-HHMM_S-Target`) basé sur le point milieu ou l'horodatage UTC de capture.
+  - **Nommage astronomique horodaté automatique** (`YYYY-MM-DD-HHMM_S-Target`) basé sur le point milieu ou l'horodatage UTC de capture.
   - **Écriture sidecar `.CameraSettings.txt`** alignée sur les clés reconnues par `AstroMetadataExtractor` (`[Instrument]`, `Colour Space`, `Bayer`, `Exposure`, `Gain`, `Offset`, `Start`, etc.) pour une réingestion transparente dans CassiniFlow.
   - **Filtrage / Déclenchement par Seeing Monitor** (`UseSeeingMonitorTrigger`) : mise en pause/reprise automatique de l'écriture SER selon `ShouldRecordFrame`.
   - **`EmergencySave()`** : sauvegarde d'urgence thread-safe et idempotente finalisant l'en-tête SER (`FrameCount`, trailer UTC) et le fichier `.CameraSettings.txt` en cas d'arrêt brutal ou de fermeture de fenêtre.
@@ -155,7 +155,7 @@ Le **Lot 1** constitue le noyau temps réel indispensable à une session d'acqui
 
 #### Tâche 1.7 — Tests Automatisés, Compilation & Vérification Terrain (`[ ]` En cours)
 - [ ] **Suite de tests xUnit dédiée (`tests/CassiniFlow.Tests/`)** :
-  - Couverture déterministe via `SyntheticAstroGenerator` de toutes les briques du Lot 1 (Tâches 1.1 à 1.6) : histogramme zero-alloc, Auto-Stretch, Auto-WB, Highlight Over-Exposed, Pause empilement, 5 stratégies Focus Assistant, Seeing Monitor auto-threshold & trigger, `AdcAlignmentMeasurement`, Calibration Dark/Flat/Hot-Cold/Banding & capture N frames, Bilatéral/RL/Wiener/H-Alpha non-destructif, limites/séquences/WinJUPOS/sidecar/`EmergencySave()`, contrôles Avalonia en mémoire et parité `fr.json`/`en.json`.
+  - Couverture déterministe via `SyntheticAstroGenerator` de toutes les briques du Lot 1 (Tâches 1.1 à 1.6) : histogramme zero-alloc, Auto-Stretch, Auto-WB, Highlight Over-Exposed, Pause empilement, 5 stratégies Focus Assistant, Seeing Monitor auto-threshold & trigger, `AdcAlignmentMeasurement`, Calibration Dark/Flat/Hot-Cold/Banding & capture N frames, Bilatéral/RL/Wiener/H-Alpha non-destructif, limites/séquences/nommage horodaté/sidecar/`EmergencySave()`, contrôles Avalonia en mémoire et parité `fr.json`/`en.json`.
 - [ ] **Build & Tests sans régression** :
   - `dotnet build CassiniFlow.slnx --nologo` avec **0 erreur et 0 avertissement**.
   - `dotnet test` à **100 % de réussite**.
@@ -207,7 +207,7 @@ Les lots suivants seront planifiés et exécutés après validation complète et
 - **Autofocus Automatique par Courbe en V** :
   - Balayage motorisé du focuser couplé au `LiveFocusAssistantService` (régression hyperbolique / courbe en V) avec positionnement automatique au meilleur point de focalisation.
 - **Séquenceur Planétaire** :
-  - Enchaînement automatisé multi-filtres / multi-captures (ex. séquences L-R-G-B ou R-G-B-IR-CH4 avec changements de filtre, compensation de mise au point par filtre, pauses et nommage WinJUPOS unifié).
+  - Enchaînement automatisé multi-filtres / multi-captures (ex. séquences L-R-G-B ou R-G-B-IR-CH4 avec changements de filtre, compensation de mise au point par filtre, pauses et nommage horodaté UTC unifié).
 - **Mosaïque Lunaire / Solaire** :
   - Planificateur de grille de tuiles avec taux de recouvrement configurable, guidage visuel et déplacement automatisé de la monture entre panneaux, suivi du statut d'acquisition de chaque tuile.
 
