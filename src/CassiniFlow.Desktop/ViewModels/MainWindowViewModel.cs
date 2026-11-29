@@ -60,6 +60,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             : string.Empty;
 
     public bool CanAddFiles => !IsProcessing && !IsLoadingFiles && !IsMeasuringPlanetSizes;
+    public bool CanSwitchWorkflowMode => !IsProcessing && !IsLiveStackingActive;
+    public bool CanRemoveSelectedFile => IsFileWorkflowMode && !IsProcessing && SelectedSourceFile is not null;
+    public bool CanClearAllFiles => IsFileWorkflowMode && !IsProcessing && SourceFiles.Count > 0;
+    public bool CanNavigatePreviewFrames => IsFileWorkflowMode && !IsProcessing && SelectedSourceFile is not null && MaxFrameCount > 1;
+    public bool CanStartFileProcessing => IsFileWorkflowMode && !IsProcessing && SourceFiles.Count > 0;
+    public bool CanImportExportSettings => !IsProcessing && !IsLiveStackingActive;
+    public bool CanToggleConnectCamera => IsWorkflowLiveStacking && !IsLiveStackingActive && (IsLiveCameraConnected || SelectedCamera is not null);
 
 
     // 1. Source Files & Preset ("Optimise Options For")
@@ -161,6 +168,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _pipelineRunner = pipelineRunner ?? throw new ArgumentNullException(nameof(pipelineRunner));
         _celestialClassifier = celestialClassifier ?? throw new ArgumentNullException(nameof(celestialClassifier));
         _qualityTimelineUseCase = qualityTimelineUseCase;
+        SourceFiles.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(CanClearAllFiles));
+            OnPropertyChanged(nameof(CanStartFileProcessing));
+        };
         InitializeLiveStacking(liveStackingUseCase, liveProfileStore, observatoryAutomation);
 
         _maxCpuUsagePercent = _userSettings.Current.MaxCpuUsagePercent;

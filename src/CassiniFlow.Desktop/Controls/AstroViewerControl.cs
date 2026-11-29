@@ -19,6 +19,15 @@ namespace CassiniFlow.Desktop.Controls;
 /// </summary>
 public sealed class AstroViewerControl : Control
 {
+    public static readonly StyledProperty<bool> IsLiveViewerProperty =
+        AvaloniaProperty.Register<AstroViewerControl, bool>(nameof(IsLiveViewer));
+
+    public bool IsLiveViewer
+    {
+        get => GetValue(IsLiveViewerProperty);
+        set => SetValue(IsLiveViewerProperty, value);
+    }
+
     private WriteableBitmap? _bitmap;
     private WriteableBitmap? _beforeBitmap;
     private AstroFrame? _renderedFrame;
@@ -111,8 +120,33 @@ public sealed class AstroViewerControl : Control
         if (DataContext is MainWindowViewModel vm)
         {
             _subscribedVm = vm;
-            vm.PreviewReady += OnPreviewReady;
-            vm.LiveSplitPreviewReady += OnLiveSplitPreviewReady;
+            if (IsLiveViewer)
+            {
+                vm.LiveSplitPreviewReady += OnLiveSplitPreviewReady;
+            }
+            else
+            {
+                vm.PreviewReady += OnPreviewReady;
+            }
+            vm.PropertyChanged += OnVmPropertyChanged;
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsLiveViewerProperty && DataContext is MainWindowViewModel vm)
+        {
+            UnsubscribeFromVm();
+            _subscribedVm = vm;
+            if (IsLiveViewer)
+            {
+                vm.LiveSplitPreviewReady += OnLiveSplitPreviewReady;
+            }
+            else
+            {
+                vm.PreviewReady += OnPreviewReady;
+            }
             vm.PropertyChanged += OnVmPropertyChanged;
         }
     }

@@ -1830,7 +1830,8 @@ public sealed class MultiZoneStackingPipelineRunner : IStackingPipelineUseCase
                 safeFps,
                 options.ObserverLatitudeDegrees,
                 options.TargetAltitudeDegrees,
-                options.TargetAzimuthDegrees);
+                options.TargetAzimuthDegrees,
+                isMirrorInverted: options.FlipHorizontalX ^ options.FlipVerticalY);
             double? pivotX = alreadyCropped ? null : (knownCentroidX > 0 ? knownCentroidX : null);
             double? pivotY = alreadyCropped ? null : (knownCentroidY > 0 ? knownCentroidY : null);
             work = FieldDerotationEngine.ApplyDerotation(work, angle, pivotX, pivotY);

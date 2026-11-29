@@ -95,6 +95,31 @@ public class FieldDerotationTests
     }
 
     [Fact]
+    public void ComputeFieldRotationRate_NorthernSouthTransitIsPositiveAndCorrectionIsCounterClockwise()
+    {
+        // Au Sud (Az = 180°) dans l'hémisphère Nord, le ciel tourne dans le sens horaire (taux > 0)
+        double rate = FieldDerotationEngine.ComputeFieldRotationRateDegPerSec(49.62, 45.0, 180.0);
+        Assert.True(rate > 0.0);
+
+        // Pour t > t_ref, l'angle de correction doit être négatif (anti-horaire) afin d'annuler la rotation horaire
+        double angleAfter = FieldDerotationEngine.ComputeFrameDerotationAngle(100, 100, 30.0, 49.62, 45.0, 180.0);
+        Assert.True(angleAfter < 0.0);
+
+        // En mode miroir inversé (renvoi coudé / flip impair), le signe s'inverse exactement
+        double angleMirrored = FieldDerotationEngine.ComputeFrameDerotationAngle(100, 100, 30.0, 49.62, 45.0, 180.0, isMirrorInverted: true);
+        Assert.Equal(-angleAfter, angleMirrored, precision: 6);
+    }
+
+    [Fact]
+    public void ComputeDerotationAngle_NearZenith_IsFiniteAndSmooth()
+    {
+        double a1 = FieldDerotationEngine.ComputeDerotationAngle(60.0, 0.0, 49.62, 85.0, 180.0);
+        double a2 = FieldDerotationEngine.ComputeDerotationAngle(-60.0, 0.0, 49.62, 85.0, 180.0);
+        Assert.True(double.IsFinite(a1));
+        Assert.InRange(Math.Abs(a1 + a2), 0.0, 0.05);
+    }
+
+    [Fact]
     public void ApplyDerotation_RotatesFrameWithoutChangingDimensions()
     {
         var frame = new AstroFrame(64, 64, 3);
