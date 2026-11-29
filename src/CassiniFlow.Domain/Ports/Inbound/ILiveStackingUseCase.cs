@@ -61,6 +61,7 @@ public interface ILiveStackingUseCase : IDisposable
     LiveCalibrationMode CalibrationCaptureMode { get; }
     bool HasMasterDark { get; }
     bool HasMasterFlat { get; }
+    bool HasGhostFrame { get; }
     CameraDeviceInfo? ConnectedCamera { get; }
 
     /// <summary>
@@ -157,6 +158,21 @@ public interface ILiveStackingUseCase : IDisposable
     /// Réinitialise l'historique du moniteur de seeing.
     /// </summary>
     void ResetSeeingMonitor();
+
+    /// <summary>
+    /// Capture l'image courante comme image fantôme de référence (Ghosted Image Alignment).
+    /// </summary>
+    bool CaptureCurrentAsGhostFrame();
+
+    /// <summary>
+    /// Supprime l'image fantôme de référence active.
+    /// </summary>
+    void ClearGhostFrame();
+
+    /// <summary>
+    /// Réinitialise l'historique cumulé du graphique de dérive (Drift Graph).
+    /// </summary>
+    void ResetDriftGraph();
 
     /// <summary>
     /// Démarre une session d'enregistrement SER avancée (limites, séquences multi-captures, nommage WinJUPOS, sidecar, déclenchement par seeing).

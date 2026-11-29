@@ -29,6 +29,9 @@ public sealed class AstroViewerControl : Control
     private Rect _lastImageDestRect;
     private bool _isDragging;
     private bool _isDraggingSplit;
+    private bool _isDrawingLiveRoi;
+    private Point _liveRoiDragStart;
+    private Point _liveRoiDragCurrent;
     private double _splitRatio = 0.5;
     private string _leftLabel = string.Empty;
     private string _rightLabel = string.Empty;
@@ -92,7 +95,10 @@ public sealed class AstroViewerControl : Control
             or nameof(MainWindowViewModel.PreviewCroppedOutput)
             or nameof(MainWindowViewModel.IsWorkflowPreProcessingOnly)
             or nameof(MainWindowViewModel.WorkflowMode)
-            or nameof(MainWindowViewModel.LiveSelectedViewModeIndex))
+            or nameof(MainWindowViewModel.LiveSelectedViewModeIndex)
+            or nameof(MainWindowViewModel.LiveReticuleModeIndex)
+            or nameof(MainWindowViewModel.IsLiveRoiDrawMode)
+            or nameof(MainWindowViewModel.LiveCollimationMeasurement))
         {
             InvalidateVisual();
         }
@@ -183,10 +189,22 @@ public sealed class AstroViewerControl : Control
         var pt = e.GetPosition(this);
         var pointerPoint = e.GetCurrentPoint(this);
 
-        // Mode Live Stacking avec Split-Screen interactif
-        if (vm.IsWorkflowLiveStacking && _beforeFrame is not null && _beforeBitmap is not null)
+        // Mode Live Stacking : dessin ROI à la souris ou Split-Screen interactif
+        if (vm.IsWorkflowLiveStacking)
         {
-            if (pointerPoint.Properties.IsLeftButtonPressed && _lastImageDestRect.Contains(pt))
+            if (vm.IsLiveRoiDrawMode && pointerPoint.Properties.IsLeftButtonPressed && _lastImageDestRect.Contains(pt))
+            {
+                _isDrawingLiveRoi = true;
+                _liveRoiDragStart = pt;
+                _liveRoiDragCurrent = pt;
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            if (_beforeFrame is not null && _beforeBitmap is not null &&
+                pointerPoint.Properties.IsLeftButtonPressed && _lastImageDestRect.Contains(pt))
             {
                 if (e.ClickCount == 2)
                 {
@@ -251,6 +269,15 @@ public sealed class AstroViewerControl : Control
 
         var pt = e.GetPosition(this);
 
+        if (_isDrawingLiveRoi)
+        {
+            _liveRoiDragCurrent = new Point(
+                Math.Clamp(pt.X, _lastImageDestRect.X, _lastImageDestRect.Right),
+                Math.Clamp(pt.Y, _lastImageDestRect.Y, _lastImageDestRect.Bottom));
+            InvalidateVisual();
+            return;
+        }
+
         if (_isDraggingSplit && _lastImageDestRect.Width > 10)
         {
             _splitRatio = Math.Clamp((pt.X - _lastImageDestRect.X) / _lastImageDestRect.Width, 0.02, 0.98);
@@ -260,12 +287,34 @@ public sealed class AstroViewerControl : Control
 
         if (DataContext is MainWindowViewModel vm)
         {
-            if (vm.IsWorkflowLiveStacking && _beforeFrame is not null && _beforeBitmap is not null && _lastImageDestRect.Contains(pt))
+            if (_renderedFrame is not null && _lastImageDestRect.Contains(pt) && _lastImageDestRect.Width > 2 && _lastImageDestRect.Height > 2)
             {
-                double splitX = _lastImageDestRect.X + _lastImageDestRect.Width * _splitRatio;
-                Cursor = Math.Abs(pt.X - splitX) <= 12
-                    ? new Cursor(StandardCursorType.SizeWestEast)
-                    : Cursor.Default;
+                int imgX = (int)Math.Clamp(Math.Floor((pt.X - _lastImageDestRect.X) / _lastImageDestRect.Width * _renderedFrame.Width), 0, _renderedFrame.Width - 1);
+                int imgY = (int)Math.Clamp(Math.Floor((pt.Y - _lastImageDestRect.Y) / _lastImageDestRect.Height * _renderedFrame.Height), 0, _renderedFrame.Height - 1);
+                vm.UpdateHoverPixelReadout(LiveDisplayFxProcessor.SamplePixelReadout(_renderedFrame, imgX, imgY));
+            }
+            else
+            {
+                vm.ClearHoverPixelReadout();
+            }
+
+            if (vm.IsWorkflowLiveStacking)
+            {
+                if (vm.IsLiveRoiDrawMode)
+                {
+                    Cursor = new Cursor(StandardCursorType.Cross);
+                }
+                else if (_beforeFrame is not null && _beforeBitmap is not null && _lastImageDestRect.Contains(pt))
+                {
+                    double splitX = _lastImageDestRect.X + _lastImageDestRect.Width * _splitRatio;
+                    Cursor = Math.Abs(pt.X - splitX) <= 12
+                        ? new Cursor(StandardCursorType.SizeWestEast)
+                        : Cursor.Default;
+                }
+                else
+                {
+                    Cursor = Cursor.Default;
+                }
             }
             else
             {
@@ -285,10 +334,43 @@ public sealed class AstroViewerControl : Control
     {
         base.OnPointerReleased(e);
         _isDragging = false;
+        if (_isDrawingLiveRoi)
+        {
+            _isDrawingLiveRoi = false;
+            e.Pointer.Capture(null);
+
+            if (DataContext is MainWindowViewModel vm && _renderedFrame is not null &&
+                _lastImageDestRect.Width > 4 && _lastImageDestRect.Height > 4)
+            {
+                double x0 = Math.Min(_liveRoiDragStart.X, _liveRoiDragCurrent.X);
+                double y0 = Math.Min(_liveRoiDragStart.Y, _liveRoiDragCurrent.Y);
+                double x1 = Math.Max(_liveRoiDragStart.X, _liveRoiDragCurrent.X);
+                double y1 = Math.Max(_liveRoiDragStart.Y, _liveRoiDragCurrent.Y);
+
+                int imgX = (int)Math.Round((x0 - _lastImageDestRect.X) / _lastImageDestRect.Width * _renderedFrame.Width);
+                int imgY = (int)Math.Round((y0 - _lastImageDestRect.Y) / _lastImageDestRect.Height * _renderedFrame.Height);
+                int imgW = (int)Math.Round((x1 - x0) / _lastImageDestRect.Width * _renderedFrame.Width);
+                int imgH = (int)Math.Round((y1 - y0) / _lastImageDestRect.Height * _renderedFrame.Height);
+                if (imgW >= 32 && imgH >= 32)
+                {
+                    vm.ApplyLiveMouseRoi(imgX, imgY, imgW, imgH);
+                }
+            }
+            InvalidateVisual();
+        }
         if (_isDraggingSplit)
         {
             _isDraggingSplit = false;
             e.Pointer.Capture(null);
+        }
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.ClearHoverPixelReadout();
         }
     }
 
@@ -297,6 +379,7 @@ public sealed class AstroViewerControl : Control
         base.OnPointerCaptureLost(e);
         _isDragging = false;
         _isDraggingSplit = false;
+        _isDrawingLiveRoi = false;
     }
 
     private void UpdateTargetFromPointer(Point pt)
@@ -347,13 +430,111 @@ public sealed class AstroViewerControl : Control
 
             context.DrawRectangle(null, FrameBorderPen, destRect);
             DrawSplitDivider(context, destRect, splitX);
+            if (vm.LiveReticuleModeIndex > 0)
+            {
+                DrawLiveReticuleOverlay(context, vm, destRect);
+            }
+            if (_isDrawingLiveRoi)
+            {
+                DrawLiveRoiSelectionBox(context, destRect);
+            }
             return;
         }
 
         context.DrawImage(_bitmap, new Rect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height), destRect);
         context.DrawRectangle(null, FrameBorderPen, destRect);
 
+        if (vm.IsWorkflowLiveStacking)
+        {
+            if (vm.LiveReticuleModeIndex > 0)
+            {
+                DrawLiveReticuleOverlay(context, vm, destRect);
+            }
+            if (_isDrawingLiveRoi)
+            {
+                DrawLiveRoiSelectionBox(context, destRect);
+            }
+        }
+
         DrawOverlays(context, vm, destRect, displayScale, fullToScreenScale);
+    }
+
+    private void DrawLiveRoiSelectionBox(DrawingContext context, Rect destRect)
+    {
+        double x = Math.Clamp(Math.Min(_liveRoiDragStart.X, _liveRoiDragCurrent.X), destRect.X, destRect.Right);
+        double y = Math.Clamp(Math.Min(_liveRoiDragStart.Y, _liveRoiDragCurrent.Y), destRect.Y, destRect.Bottom);
+        double w = Math.Max(2, Math.Min(destRect.Right, Math.Max(_liveRoiDragStart.X, _liveRoiDragCurrent.X)) - x);
+        double h = Math.Max(2, Math.Min(destRect.Bottom, Math.Max(_liveRoiDragStart.Y, _liveRoiDragCurrent.Y)) - y);
+        var roiRect = new Rect(x, y, w, h);
+        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(30, 34, 197, 94)), CropPen, roiRect);
+
+        if (_renderedFrame is not null && destRect.Width > 4 && destRect.Height > 4)
+        {
+            int rw = (int)Math.Round(w / destRect.Width * _renderedFrame.Width);
+            int rh = (int)Math.Round(h / destRect.Height * _renderedFrame.Height);
+            DrawSplitBadge(context, $"{rw}×{rh}", x, Math.Max(destRect.Y, y - 22), alignRight: false);
+        }
+    }
+
+    private void DrawLiveReticuleOverlay(DrawingContext context, MainWindowViewModel vm, Rect destRect)
+    {
+        bool isNightVision = Avalonia.Application.Current?.ActualThemeVariant == CassiniFlow.Desktop.Theme.ThemeService.NightVisionVariant;
+        Color retColor = isNightVision ? Color.FromArgb(200, 248, 113, 113) : Color.FromArgb(190, 56, 189, 248);
+        var pen = new Pen(new SolidColorBrush(retColor), 1.1);
+        var dashedPen = new Pen(new SolidColorBrush(Color.FromArgb(140, retColor.R, retColor.G, retColor.B)), 1.0, new DashStyle([5, 4], 0));
+
+        double cx = destRect.X + destRect.Width * 0.5;
+        double cy = destRect.Y + destRect.Height * 0.5;
+        double minDim = Math.Min(destRect.Width, destRect.Height);
+
+        var mode = (LiveReticuleMode)Math.Clamp(vm.LiveReticuleModeIndex, 0, 4);
+        if (mode is LiveReticuleMode.Crosshair or LiveReticuleMode.MultiReticule)
+        {
+            const double gap = 10;
+            context.DrawLine(pen, new Point(destRect.X, cy), new Point(cx - gap, cy));
+            context.DrawLine(pen, new Point(cx + gap, cy), new Point(destRect.Right, cy));
+            context.DrawLine(pen, new Point(cx, destRect.Y), new Point(cx, cy - gap));
+            context.DrawLine(pen, new Point(cx, cy + gap), new Point(cx, destRect.Bottom));
+        }
+
+        if (mode is LiveReticuleMode.Circle or LiveReticuleMode.MultiReticule)
+        {
+            context.DrawEllipse(null, pen, new Point(cx, cy), minDim * 0.12, minDim * 0.12);
+            context.DrawEllipse(null, pen, new Point(cx, cy), minDim * 0.25, minDim * 0.25);
+            context.DrawEllipse(null, dashedPen, new Point(cx, cy), minDim * 0.40, minDim * 0.40);
+        }
+
+        if (mode == LiveReticuleMode.MultiReticule)
+        {
+            context.DrawLine(dashedPen, new Point(destRect.X + destRect.Width / 3.0, destRect.Y), new Point(destRect.X + destRect.Width / 3.0, destRect.Bottom));
+            context.DrawLine(dashedPen, new Point(destRect.X + destRect.Width * 2.0 / 3.0, destRect.Y), new Point(destRect.X + destRect.Width * 2.0 / 3.0, destRect.Bottom));
+            context.DrawLine(dashedPen, new Point(destRect.X, destRect.Y + destRect.Height / 3.0), new Point(destRect.Right, destRect.Y + destRect.Height / 3.0));
+            context.DrawLine(dashedPen, new Point(destRect.X, destRect.Y + destRect.Height * 2.0 / 3.0), new Point(destRect.Right, destRect.Y + destRect.Height * 2.0 / 3.0));
+        }
+
+        if (mode == LiveReticuleMode.Collimation)
+        {
+            double targetCx = cx;
+            double targetCy = cy;
+            double innerCx = cx;
+            double innerCy = cy;
+            if (_renderedFrame is not null && vm.LiveCollimationMeasurement is { IsValid: true } col)
+            {
+                targetCx = destRect.X + (col.CenterX / _renderedFrame.Width) * destRect.Width;
+                targetCy = destRect.Y + (col.CenterY / _renderedFrame.Height) * destRect.Height;
+                innerCx = destRect.X + (col.InnerCenterX / _renderedFrame.Width) * destRect.Width;
+                innerCy = destRect.Y + (col.InnerCenterY / _renderedFrame.Height) * destRect.Height;
+            }
+
+            for (int r = 1; r <= 4; r++)
+            {
+                double rad = minDim * (0.08 * r);
+                context.DrawEllipse(null, r == 4 ? pen : dashedPen, new Point(targetCx, targetCy), rad, rad);
+            }
+            var innerPen = new Pen(new SolidColorBrush(isNightVision ? Color.FromRgb(252, 165, 165) : Color.FromRgb(251, 191, 36)), 1.5);
+            context.DrawLine(innerPen, new Point(innerCx - 8, innerCy), new Point(innerCx + 8, innerCy));
+            context.DrawLine(innerPen, new Point(innerCx, innerCy - 8), new Point(innerCx, innerCy + 8));
+        }
     }
 
     private void DrawSplitDivider(DrawingContext context, Rect destRect, double splitX)

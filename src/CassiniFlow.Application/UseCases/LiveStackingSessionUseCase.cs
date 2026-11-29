@@ -132,6 +132,7 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
     public LiveCalibrationMode CalibrationCaptureMode => _engine.CalibrationCaptureMode;
     public bool HasMasterDark => _engine.HasMasterDark;
     public bool HasMasterFlat => _engine.HasMasterFlat;
+    public bool HasGhostFrame => _engine.HasGhostFrame;
     public CameraDeviceInfo? ConnectedCamera => _cameraDriver.ConnectedCamera;
 
     public IReadOnlyList<CameraDeviceInfo> DiscoverCameras() => _cameraDriver.DiscoverCameras();
@@ -463,6 +464,40 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
     public void ResetSeeingMonitor()
     {
         _engine.ResetSeeingMonitor();
+        LiveStackingOptions opts;
+        lock (_sessionLock)
+        {
+            opts = _currentOptions.Clone();
+        }
+        RefreshDisplayImmediate(opts);
+    }
+
+    public bool CaptureCurrentAsGhostFrame()
+    {
+        LiveStackingOptions opts;
+        lock (_sessionLock)
+        {
+            opts = _currentOptions.Clone();
+        }
+        bool ok = _engine.CaptureCurrentAsGhostFrame(opts);
+        if (ok) RefreshDisplayImmediate(opts);
+        return ok;
+    }
+
+    public void ClearGhostFrame()
+    {
+        _engine.ClearGhostReferenceFrame();
+        LiveStackingOptions opts;
+        lock (_sessionLock)
+        {
+            opts = _currentOptions.Clone();
+        }
+        RefreshDisplayImmediate(opts);
+    }
+
+    public void ResetDriftGraph()
+    {
+        _engine.ResetDriftTracker();
         LiveStackingOptions opts;
         lock (_sessionLock)
         {

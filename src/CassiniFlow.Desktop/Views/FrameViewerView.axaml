@@ -11,9 +11,10 @@
         <!-- En-tête de la visionneuse / Barre d'outils HUD -->
         <Border Grid.Row="0" Classes="groupbox" Padding="10,6" Margin="0,0,0,6">
             <StackPanel Spacing="5">
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock Text="{Binding ViewerTitle}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Column="1" Text="{Binding FrameDimensionsText}" FontSize="12" Foreground="{DynamicResource AppBadgeFormat}" Margin="8,0,0,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding HoverPixelReadoutText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding FrameDimensionsText}" FontSize="12" Foreground="{DynamicResource AppBadgeFormat}" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </Grid>
                 <WrapPanel Orientation="Horizontal" IsVisible="{Binding IsFileWorkflowMode}">
                     <CheckBox Content="{loc:Tr Viewer.ShowCropped}" IsChecked="{Binding PreviewCroppedOutput}" FontSize="12" Margin="0,0,14,0"/>
@@ -33,6 +34,14 @@
                     <CheckBox Content="{loc:Tr LiveStacking.WaveletsEnable}" IsChecked="{Binding LiveEnableSharpening}" FontWeight="SemiBold" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     <ToggleButton Content="{loc:Tr LiveStacking.WaveletsCompareRaw}" IsChecked="{Binding LiveWaveletBypassCompare}" Padding="8,2" FontSize="11" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     <CheckBox Content="{loc:Tr LiveStacking.HighlightOverexposed}" IsChecked="{Binding LiveHighlightOverExposed}" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <ToggleButton Content="{loc:Tr LiveStacking.DrawRoi}" IsChecked="{Binding IsLiveRoiDrawMode}" Padding="8,2" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <ComboBox SelectedIndex="{Binding LiveReticuleModeIndex}" FontSize="11" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleNone}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCrosshair}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCircle}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCollimation}"/>
+                        <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleMulti}"/>
+                    </ComboBox>
                     <Button Content="{Binding PauseResumeLiveStackButtonText}" Command="{Binding ToggleLiveStackPauseCommand}" IsEnabled="{Binding IsLiveStackingActive}" Padding="8,2" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <Button Content="{loc:Tr LiveStacking.ResetStack}" Command="{Binding ResetLiveStackCommand}" IsEnabled="{Binding IsLiveStackingActive}" Padding="8,2" FontSize="11" VerticalAlignment="Center"/>
                 </WrapPanel>
@@ -224,6 +233,12 @@
                                          CommandParameter="3"
                                          GroupName="LiveDockTabGroup"
                                          Classes="segment-button"/>
+                            <RadioButton Content="{loc:Tr LiveStacking.DockDrift}"
+                                         IsChecked="{Binding IsLiveDockDriftTab}"
+                                         Command="{Binding SetLiveAnalysisDockTabCommand}"
+                                         CommandParameter="4"
+                                         GroupName="LiveDockTabGroup"
+                                         Classes="segment-button"/>
                         </StackPanel>
                     </Border>
 
@@ -353,6 +368,21 @@
                             </WrapPanel>
                             <TextBlock Text="{Binding LiveAdcStatusText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppBadgeFormat}"/>
                             <TextBlock Text="{Binding LiveAdcDetailsText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Onglet Dock 4 : Graphique de Dérive (Drift Graph) -->
+                    <Grid ColumnDefinitions="*,10,160" IsVisible="{Binding IsLiveDockDriftTab}">
+                        <controls:LiveDriftGraphControl Grid.Column="0" Height="114"
+                                                        HistoryX="{Binding LiveDriftHistoryX}"
+                                                        HistoryY="{Binding LiveDriftHistoryY}"
+                                                        CurrentDx="{Binding LiveDriftCurrentX}"
+                                                        CurrentDy="{Binding LiveDriftCurrentY}"
+                                                        StatsText="{Binding LiveDriftStatsText}"/>
+                        <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Tr LiveStacking.DockDrift}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource AppTextPrimary}"/>
+                            <TextBlock Text="{Binding LiveDriftStatsText}" FontSize="11" Foreground="{DynamicResource AppBadgeFormat}" TextWrapping="Wrap"/>
+                            <Button Content="{loc:Tr LiveStacking.DriftReset}" Command="{Binding ResetLiveDriftGraphCommand}" FontSize="11" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
                         </StackPanel>
                     </Grid>
                 </Grid>

@@ -7,12 +7,12 @@
              x:DataType="vm:MainWindowViewModel">
 
     <Grid RowDefinitions="Auto,*">
-        <!-- BARRE D'ONGLETS DROITE FIXE : EMPILEMENT | TRAITEMENT | CAPTURE -->
+        <!-- BARRE D'ONGLETS DROITE FIXE : EMPILEMENT | TRAITEMENT | AFFICHAGE | CAPTURE -->
         <Border Grid.Row="0"
                 Background="{DynamicResource AppPanelSubtleBackground}"
                 BorderBrush="{DynamicResource AppBorderBrush}"
                 BorderThickness="1" CornerRadius="4" Padding="2" Margin="2,2,4,6">
-            <Grid ColumnDefinitions="*,*,*">
+            <Grid ColumnDefinitions="*,*,*,*">
                 <RadioButton Grid.Column="0"
                              Content="{loc:Tr LiveStacking.TabStacking}"
                              IsChecked="{Binding IsLiveRightStackingTab}"
@@ -28,10 +28,17 @@
                              GroupName="LiveRightTabGroup"
                              Classes="segment-button"/>
                 <RadioButton Grid.Column="2"
+                             Content="{loc:Tr LiveStacking.TabDisplay}"
+                             IsChecked="{Binding IsLiveRightDisplayTab}"
+                             Command="{Binding SetLiveRightTabCommand}"
+                             CommandParameter="2"
+                             GroupName="LiveRightTabGroup"
+                             Classes="segment-button"/>
+                <RadioButton Grid.Column="3"
                              Content="{loc:Tr LiveStacking.TabCapture}"
                              IsChecked="{Binding IsLiveRightCaptureTab}"
                              Command="{Binding SetLiveRightTabCommand}"
-                             CommandParameter="2"
+                             CommandParameter="3"
                              GroupName="LiveRightTabGroup"
                              Classes="segment-button"/>
             </Grid>
@@ -226,7 +233,91 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- ONGLET 3 : CAPTURE (INSTANTANÉS + ENREGISTREMENT SER AVANCÉ) -->
+        <!-- ONGLET 3 : AFFICHAGE (ROI / AUTO-ROI, RÉTICULES / COLLIMATION, DISPLAY FX & IMAGE FANTÔME) -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveRightDisplayTab}">
+            <StackPanel Spacing="8" Margin="2,0,4,4">
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="7">
+                        <TextBlock Text="{loc:Tr LiveStacking.SectionRoi}" Classes="grouptitle"/>
+                        <WrapPanel Orientation="Horizontal">
+                            <ToggleButton Content="{loc:Tr LiveStacking.DrawRoi}" IsChecked="{Binding IsLiveRoiDrawMode}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                            <Button Content="{loc:Tr LiveStacking.ClearRoi}" Command="{Binding ClearLiveRoiCommand}" IsEnabled="{Binding LiveRoiEnabled}" FontSize="11" Padding="8,4" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <CheckBox Content="{loc:Tr LiveStacking.EnableRoi}" IsChecked="{Binding LiveRoiEnabled}" FontSize="12"/>
+                        <CheckBox Content="{loc:Tr LiveStacking.AutoRoiTrack}" IsChecked="{Binding LiveRoiAutoTrack}" IsEnabled="{Binding LiveRoiEnabled}" FontSize="12"/>
+                        <Grid ColumnDefinitions="*,90" IsEnabled="{Binding LiveRoiEnabled}">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.RoiWidth}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveRoiWidth}" Minimum="32" Maximum="2048" Increment="32" FormatString="0"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,90" IsEnabled="{Binding LiveRoiEnabled}">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.RoiHeight}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveRoiHeight}" Minimum="32" Maximum="2048" Increment="32" FormatString="0"/>
+                        </Grid>
+                        <TextBlock Text="{Binding LiveRoiStatusText}" FontSize="11" Foreground="{DynamicResource AppBadgeFormat}" IsVisible="{Binding LiveRoiEnabled}"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="7">
+                        <TextBlock Text="{loc:Tr LiveStacking.SectionReticule}" Classes="grouptitle"/>
+                        <ComboBox SelectedIndex="{Binding LiveReticuleModeIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                            <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleNone}"/>
+                            <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCrosshair}"/>
+                            <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCircle}"/>
+                            <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleCollimation}"/>
+                            <ComboBoxItem Content="{loc:Tr LiveStacking.ReticuleMulti}"/>
+                        </ComboBox>
+                        <TextBlock Text="{Binding LiveCollimationStatusText}" FontSize="11" Foreground="{DynamicResource AppBadgeAccent}" IsVisible="{Binding IsLiveCollimationMode}"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="7">
+                        <TextBlock Text="{loc:Tr LiveStacking.SectionDisplayFx}" Classes="grouptitle"/>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.ChannelMode}" Classes="label"/>
+                            <ComboBox SelectedIndex="{Binding LiveChannelModeIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelAllRgb}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelRedOnly}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelGreenOnly}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelBlueOnly}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelRedMono}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelGreenMono}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.ChannelBlueMono}"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <CheckBox Content="{loc:Tr LiveStacking.InvertNegative}" IsChecked="{Binding LiveInvertNegative}" FontSize="12"/>
+                        <WrapPanel Orientation="Horizontal">
+                            <CheckBox Content="{loc:Tr LiveStacking.FlipHorizontal}" IsChecked="{Binding LiveFlipHorizontal}" FontSize="12" Margin="0,0,12,0"/>
+                            <CheckBox Content="{loc:Tr LiveStacking.FlipVertical}" IsChecked="{Binding LiveFlipVertical}" FontSize="12"/>
+                        </WrapPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.DisplayRotation}" Classes="label"/>
+                            <ComboBox SelectedIndex="{Binding LiveDisplayRotationIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBoxItem Content="0°"/>
+                                <ComboBoxItem Content="90°"/>
+                                <ComboBoxItem Content="180°"/>
+                                <ComboBoxItem Content="270°"/>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                        <CheckBox Content="{loc:Tr LiveStacking.GhostOverlay}" IsChecked="{Binding LiveEnableGhostOverlay}" IsEnabled="{Binding LiveHasGhostFrame}" FontSize="12"/>
+                        <Grid ColumnDefinitions="*,90" IsEnabled="{Binding LiveEnableGhostOverlay}">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.GhostOpacity}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveGhostOpacityPercent}" Minimum="5" Maximum="95" Increment="5" FormatString="0"/>
+                        </Grid>
+                        <WrapPanel Orientation="Horizontal">
+                            <Button Content="{loc:Tr LiveStacking.CaptureGhost}" Command="{Binding CaptureLiveGhostFrameCommand}" IsEnabled="{Binding IsLiveStackingActive}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                            <Button Content="{loc:Tr LiveStacking.ClearGhost}" Command="{Binding ClearLiveGhostFrameCommand}" IsVisible="{Binding LiveHasGhostFrame}" FontSize="11" Padding="8,4" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ONGLET 4 : CAPTURE (INSTANTANÉS + ENREGISTREMENT SER AVANCÉ) -->
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveRightCaptureTab}">
             <StackPanel Spacing="8" Margin="2,0,4,4">
                 <Border Classes="groupbox" Padding="10,8">

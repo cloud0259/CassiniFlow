@@ -29,6 +29,7 @@ public sealed class LiveStackingEngine : IDisposable
     private readonly LiveEnhancementProcessor _enhancementProcessor = new();
     private readonly LiveFocusAssistantService _focusAssistant = new();
     private readonly LiveSeeingMonitorService _seeingMonitor = new();
+    private readonly LiveDriftTrackerService _driftTracker = new();
     private readonly LiveHistogramData _liveHistogramScratch = new();
     private readonly LiveHistogramData _displayHistogramScratch = new();
     private readonly List<BufferedFrameEntry> _rollingBuffer = [];
@@ -62,6 +63,12 @@ public sealed class LiveStackingEngine : IDisposable
     private LiveFocusSnapshot? _latestFocusSnapshot;
     private LiveSeeingSnapshot? _latestSeeingSnapshot;
     private AtmosphericDispersionCorrector.AdcAlignmentMeasurement? _latestAdcMeasurement;
+    private LiveCollimationMeasurement? _latestCollimationMeasurement;
+    private AstroFrame? _ghostReferenceFrame;
+    private int _activeRoiX;
+    private int _activeRoiY;
+    private int _activeRoiWidth;
+    private int _activeRoiHeight;
     private bool _isStackingPaused;
     private bool _isStackingPausedVolatile;
     private bool _wasStackingPaused;
@@ -190,6 +197,54 @@ public sealed class LiveStackingEngine : IDisposable
         {
             _latestSeeingSnapshot = null;
         }
+    }
+
+    public bool HasGhostFrame
+    {
+        get { lock (_sync) return _ghostReferenceFrame is not null; }
+    }
+
+    public void SetGhostReferenceFrame(AstroFrame? frame)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        lock (_sync)
+        {
+            _ghostReferenceFrame = frame?.Clone();
+        }
+    }
+
+    public bool CaptureCurrentAsGhostFrame(LiveStackingOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        var snap = GetRawStackedSnapshot();
+        AstroFrame? source = snap?.Frame;
+        if (source is null)
+        {
+            lock (_sync)
+            {
+                source = _latestLiveFrame?.Clone();
+            }
+        }
+        if (source is null) return false;
+
+        lock (_sync)
+        {
+            _ghostReferenceFrame = source.Clone();
+        }
+        return true;
+    }
+
+    public void ClearGhostReferenceFrame()
+    {
+        lock (_sync)
+        {
+            _ghostReferenceFrame = null;
+        }
+    }
+
+    public void ResetDriftTracker()
+    {
+        _driftTracker.Reset();
     }
 
     /// <summary>Retourne un instantané thread-safe du dernier histogramme calculé (affichage ou live).</summary>
@@ -374,6 +429,11 @@ public sealed class LiveStackingEngine : IDisposable
 
         _focusAssistant.Reset();
         _seeingMonitor.Reset();
+        _driftTracker.Reset();
+        lock (_sync)
+        {
+            _latestCollimationMeasurement = null;
+        }
         lock (_histogramLock)
         {
             _hasLiveHistogram = false;
@@ -430,7 +490,62 @@ public sealed class LiveStackingEngine : IDisposable
             {
                 workingFrame = workingFrame.Clone();
             }
+
+            // ROI logicielle & Auto-ROI Tracking (avant analyse/empilement pour maximiser la réactivité)
+            if (options.Roi.Enabled && options.Roi.Width >= 32 && options.Roi.Height >= 32 &&
+                (options.Roi.Width < workingFrame.Width || options.Roi.Height < workingFrame.Height))
+            {
+                int roiW = Math.Clamp(options.Roi.Width, 32, workingFrame.Width);
+                int roiH = Math.Clamp(options.Roi.Height, 32, workingFrame.Height);
+                int rx = _activeRoiWidth == roiW && _activeRoiHeight == roiH
+                    ? _activeRoiX
+                    : Math.Clamp(options.Roi.X, 0, workingFrame.Width - roiW);
+                int ry = _activeRoiWidth == roiW && _activeRoiHeight == roiH
+                    ? _activeRoiY
+                    : Math.Clamp(options.Roi.Y, 0, workingFrame.Height - roiH);
+
+                if (options.Roi.AutoTrack)
+                {
+                    var det = StabilisationAndQualityEngine.DetectPlanetOrObject(
+                        workingFrame,
+                        checkObject: true,
+                        autoThreshold: options.AutoDetectionThreshold,
+                        manualThreshold8Bit: options.ManualDetectionThreshold8Bit,
+                        minObjectSizePixels: Math.Max(8, options.MinObjectSizePixels),
+                        shadowEdge: LunarShadowEdge.None,
+                        checkOverexposed: false,
+                        maxOverexposedPixels: 0);
+                    if (det.DetectedPixelCount >= 8)
+                    {
+                        int targetX = Math.Clamp((int)Math.Round(det.CentroidX - roiW * 0.5), 0, workingFrame.Width - roiW);
+                        int targetY = Math.Clamp((int)Math.Round(det.CentroidY - roiH * 0.5), 0, workingFrame.Height - roiH);
+                        int deadband = Math.Max(0, options.Roi.AutoTrackDeadbandPx);
+                        if (Math.Abs(targetX - rx) > deadband || Math.Abs(targetY - ry) > deadband)
+                        {
+                            rx = Math.Clamp((int)Math.Round(rx + (targetX - rx) * 0.5), 0, workingFrame.Width - roiW);
+                            ry = Math.Clamp((int)Math.Round(ry + (targetY - ry) * 0.5), 0, workingFrame.Height - roiH);
+                        }
+                    }
+                }
+
+                _activeRoiX = rx;
+                _activeRoiY = ry;
+                _activeRoiWidth = roiW;
+                _activeRoiHeight = roiH;
+                workingFrame = LiveDisplayFxProcessor.ApplySoftwareRoiCrop(workingFrame, rx, ry, roiW, roiH);
+            }
+            else
+            {
+                _activeRoiX = 0;
+                _activeRoiY = 0;
+                _activeRoiWidth = workingFrame.Width;
+                _activeRoiHeight = workingFrame.Height;
+            }
         }
+
+        LiveCollimationMeasurement? collimationMeas = options.ReticuleMode == LiveReticuleMode.Collimation
+            ? LiveCollimationAnalyzer.Measure(workingFrame)
+            : null;
 
         // 2. Analyse temps réel hors _sync (verrous feuilles uniquement)
         Volatile.Write(ref _isStackingPausedVolatile, options.IsStackingPaused);
@@ -467,6 +582,7 @@ public sealed class LiveStackingEngine : IDisposable
             calibCapturedOnly,
             focusSnap,
             adcMeas,
+            collimationMeas,
             epochBefore,
             preStackSeeingSnap,
             out double? seeingQualityInput,
@@ -494,6 +610,7 @@ public sealed class LiveStackingEngine : IDisposable
         bool calibCapturedOnly,
         LiveFocusSnapshot? focusSnap,
         AtmosphericDispersionCorrector.AdcAlignmentMeasurement? adcMeas,
+        LiveCollimationMeasurement? collimationMeas,
         long epochBefore,
         LiveSeeingSnapshot? preStackSeeingSnap,
         out double? seeingQualityInput,
@@ -510,6 +627,7 @@ public sealed class LiveStackingEngine : IDisposable
             _latestLiveFrame = workingFrame;
             _latestFocusSnapshot = focusSnap;
             _latestAdcMeasurement = adcMeas;
+            _latestCollimationMeasurement = collimationMeas;
             _isStackingPaused = options.IsStackingPaused;
 
             if (calibCapturedOnly)
@@ -689,6 +807,10 @@ public sealed class LiveStackingEngine : IDisposable
 
             _currentShiftX = shiftX;
             _currentShiftY = shiftY;
+            if (options.EnableDriftGraph)
+            {
+                _driftTracker.RecordSample(shiftX, shiftY);
+            }
 
             // Mémoriser la luminosité valide dans la fenêtre glissante (sans LINQ)
             if (_recentBrightnessWindow.Count >= 64)
@@ -1050,7 +1172,18 @@ public sealed class LiveStackingEngine : IDisposable
             }
         }
 
-        // 7. Surlignage des pixels surexposés (strictement en DERNIER)
+        // 7. Display FX non destructifs (Canaux, Négatif, Flip, Rotation, Image Fantôme)
+        AstroFrame? ghostCopy = null;
+        if (options.DisplayFx.EnableGhostOverlay && options.DisplayFx.GhostOpacityPercent > 0)
+        {
+            lock (_sync)
+            {
+                ghostCopy = _ghostReferenceFrame;
+            }
+        }
+        frame = LiveDisplayFxProcessor.ApplyDisplayFx(frame, options.DisplayFx, ghostCopy);
+
+        // 8. Surlignage des pixels surexposés (strictement en DERNIER)
         if (options.HighlightOverExposed)
         {
             frame = LiveAnalysisService.ApplyOverExposedHighlight(frame, options.OverExposedThreshold8Bit);
@@ -1125,7 +1258,18 @@ public sealed class LiveStackingEngine : IDisposable
             }
         }
 
-        // 5. Surlignage des pixels surexposés (strictement en DERNIER)
+        // 5. Display FX non destructifs (Canaux, Négatif, Flip, Rotation, Image Fantôme)
+        AstroFrame? ghostCopy = null;
+        if (options.DisplayFx.EnableGhostOverlay && options.DisplayFx.GhostOpacityPercent > 0)
+        {
+            lock (_sync)
+            {
+                ghostCopy = _ghostReferenceFrame;
+            }
+        }
+        frame = LiveDisplayFxProcessor.ApplyDisplayFx(frame, options.DisplayFx, ghostCopy);
+
+        // 6. Surlignage des pixels surexposés (strictement en DERNIER)
         if (options.HighlightOverExposed)
         {
             frame = LiveAnalysisService.ApplyOverExposedHighlight(frame, options.OverExposedThreshold8Bit);
@@ -1450,6 +1594,8 @@ public sealed class LiveStackingEngine : IDisposable
         bool hasMasterFlat = _calibrationProcessor.MasterFlat is not null;
         bool isCapturingCalibration = calibrationMode != LiveCalibrationMode.None;
 
+        LiveDriftSnapshot driftSnap = _driftTracker.GetSnapshot();
+
         lock (_sync)
         {
             return new LiveStackingTelemetry(
@@ -1488,7 +1634,14 @@ public sealed class LiveStackingEngine : IDisposable
                 SerSequenceIndex: serSequenceIndex,
                 SerSequenceTotal: serSequenceTotal,
                 SerFramesRecorded: serFramesRecorded,
-                SerElapsedSeconds: serElapsedSeconds);
+                SerElapsedSeconds: serElapsedSeconds,
+                DriftSnapshot: driftSnap,
+                CollimationMeasurement: _latestCollimationMeasurement,
+                ActiveRoiX: _activeRoiX,
+                ActiveRoiY: _activeRoiY,
+                ActiveRoiWidth: _activeRoiWidth,
+                ActiveRoiHeight: _activeRoiHeight,
+                HasGhostFrame: _ghostReferenceFrame is not null);
         }
     }
 

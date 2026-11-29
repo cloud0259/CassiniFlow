@@ -384,6 +384,12 @@ public sealed class LiveStackingOptions
     public LiveCalibrationOptions Calibration { get; set; } = new();
     public LiveEnhancementSettings Enhancements { get; set; } = new();
 
+    // 6. Lot 2 : ROI logicielle & Auto-ROI Tracking, Display FX, Réticules & Drift Graph
+    public LiveRoiSettings Roi { get; set; } = new();
+    public LiveDisplayFxSettings DisplayFx { get; set; } = new();
+    public LiveReticuleMode ReticuleMode { get; set; } = LiveReticuleMode.None;
+    public bool EnableDriftGraph { get; set; } = true;
+
     public LiveStackingOptions Clone() => new()
     {
         RollingBufferSize = RollingBufferSize,
@@ -436,7 +442,11 @@ public sealed class LiveStackingOptions
         SeeingManualThreshold = SeeingManualThreshold,
         SeeingPercentThreshold = SeeingPercentThreshold,
         Calibration = Calibration.Clone(),
-        Enhancements = Enhancements.Clone()
+        Enhancements = Enhancements.Clone(),
+        Roi = Roi.Clone(),
+        DisplayFx = DisplayFx.Clone(),
+        ReticuleMode = ReticuleMode,
+        EnableDriftGraph = EnableDriftGraph
     };
 }
 
@@ -479,7 +489,14 @@ public sealed record LiveStackingTelemetry(
     int SerSequenceIndex = 0,
     int SerSequenceTotal = 0,
     long SerFramesRecorded = 0,
-    double SerElapsedSeconds = 0.0);
+    double SerElapsedSeconds = 0.0,
+    LiveDriftSnapshot? DriftSnapshot = null,
+    LiveCollimationMeasurement? CollimationMeasurement = null,
+    int ActiveRoiX = 0,
+    int ActiveRoiY = 0,
+    int ActiveRoiWidth = 0,
+    int ActiveRoiHeight = 0,
+    bool HasGhostFrame = false);
 
 /// <summary>
 /// Résultat de la prise d'un instantané (Snapshot) pendant le Live Stacking.

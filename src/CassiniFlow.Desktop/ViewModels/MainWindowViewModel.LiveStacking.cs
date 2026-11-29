@@ -370,19 +370,20 @@ public partial class MainWindowViewModel
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLiveRightStackingTab), nameof(IsLiveRightProcessingTab), nameof(IsLiveRightCaptureTab))]
+    [NotifyPropertyChangedFor(nameof(IsLiveRightStackingTab), nameof(IsLiveRightProcessingTab), nameof(IsLiveRightDisplayTab), nameof(IsLiveRightCaptureTab))]
     private int _liveRightTabIndex;
 
     public bool IsLiveRightStackingTab => LiveRightTabIndex == 0;
     public bool IsLiveRightProcessingTab => LiveRightTabIndex == 1;
-    public bool IsLiveRightCaptureTab => LiveRightTabIndex == 2;
+    public bool IsLiveRightDisplayTab => LiveRightTabIndex == 2;
+    public bool IsLiveRightCaptureTab => LiveRightTabIndex == 3;
 
     [RelayCommand]
     public void SetLiveRightTab(string index)
     {
         if (int.TryParse(index, out int idx))
         {
-            LiveRightTabIndex = Math.Clamp(idx, 0, 2);
+            LiveRightTabIndex = Math.Clamp(idx, 0, 3);
         }
     }
 
@@ -396,25 +397,141 @@ public partial class MainWindowViewModel
     public void ToggleLiveAnalysisDock() => IsLiveAnalysisDockExpanded = !IsLiveAnalysisDockExpanded;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLiveDockHistogramTab), nameof(IsLiveDockFocusTab), nameof(IsLiveDockSeeingTab), nameof(IsLiveDockAdcTab))]
+    [NotifyPropertyChangedFor(nameof(IsLiveDockHistogramTab), nameof(IsLiveDockFocusTab), nameof(IsLiveDockSeeingTab), nameof(IsLiveDockAdcTab), nameof(IsLiveDockDriftTab))]
     private int _liveAnalysisDockTabIndex;
 
     public bool IsLiveDockHistogramTab => LiveAnalysisDockTabIndex == 0;
     public bool IsLiveDockFocusTab => LiveAnalysisDockTabIndex == 1;
     public bool IsLiveDockSeeingTab => LiveAnalysisDockTabIndex == 2;
     public bool IsLiveDockAdcTab => LiveAnalysisDockTabIndex == 3;
+    public bool IsLiveDockDriftTab => LiveAnalysisDockTabIndex == 4;
 
     [RelayCommand]
     public void SetLiveAnalysisDockTab(string index)
     {
         if (int.TryParse(index, out int idx))
         {
-            LiveAnalysisDockTabIndex = Math.Clamp(idx, 0, 3);
+            LiveAnalysisDockTabIndex = Math.Clamp(idx, 0, 4);
             if (!IsLiveAnalysisDockExpanded)
             {
                 IsLiveAnalysisDockExpanded = true;
             }
         }
+    }
+
+    // 12. Lot 2 : ROI souris & Auto-ROI Tracking, Pixel Readout, Réticules & Collimation, Display FX, Ghosted Image, Drift Graph
+    [ObservableProperty] private string _hoverPixelReadoutText = string.Empty;
+
+    public void UpdateHoverPixelReadout(PixelReadoutInfo info)
+    {
+        HoverPixelReadoutText = info.IsColor
+            ? $"({info.X},{info.Y}) R:{info.R16 >> 8} G:{info.G16 >> 8} B:{info.B16 >> 8} ({info.Mean3x3Percent:F0}%)"
+            : $"({info.X},{info.Y}) V:{info.R16 >> 8} ({info.Mean3x3Percent:F0}%)";
+    }
+
+    public void ClearHoverPixelReadout() => HoverPixelReadoutText = string.Empty;
+
+    [ObservableProperty] private bool _isLiveRoiDrawMode;
+    [ObservableProperty] private bool _liveRoiEnabled;
+    [ObservableProperty] private bool _liveRoiAutoTrack;
+    [ObservableProperty] private int _liveRoiX;
+    [ObservableProperty] private int _liveRoiY;
+    [ObservableProperty] private int _liveRoiWidth = 320;
+    [ObservableProperty] private int _liveRoiHeight = 320;
+    [ObservableProperty] private string _liveRoiStatusText = string.Empty;
+
+    public void ApplyLiveMouseRoi(int x, int y, int w, int h)
+    {
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveRoiX = Math.Max(0, x);
+            LiveRoiY = Math.Max(0, y);
+            LiveRoiWidth = Math.Max(32, w);
+            LiveRoiHeight = Math.Max(32, h);
+            LiveRoiEnabled = true;
+            IsLiveRoiDrawMode = false;
+            LiveRoiStatusText = $"{LiveRoiWidth}×{LiveRoiHeight} @ ({LiveRoiX},{LiveRoiY})";
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+        PushLiveStackingOptionsToEngine();
+    }
+
+    [RelayCommand]
+    public void ClearLiveRoi()
+    {
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveRoiEnabled = false;
+            IsLiveRoiDrawMode = false;
+            LiveRoiX = 0;
+            LiveRoiY = 0;
+            LiveRoiStatusText = string.Empty;
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+        PushLiveStackingOptionsToEngine();
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLiveCollimationMode))]
+    private int _liveReticuleModeIndex;
+
+    public bool IsLiveCollimationMode => LiveReticuleModeIndex == (int)LiveReticuleMode.Collimation;
+
+    [ObservableProperty] private LiveCollimationMeasurement? _liveCollimationMeasurement;
+    [ObservableProperty] private string _liveCollimationStatusText = string.Empty;
+
+    [ObservableProperty] private int _liveChannelModeIndex;
+    [ObservableProperty] private bool _liveInvertNegative;
+    [ObservableProperty] private bool _liveFlipHorizontal;
+    [ObservableProperty] private bool _liveFlipVertical;
+    [ObservableProperty] private int _liveDisplayRotationIndex;
+
+    [ObservableProperty] private bool _liveEnableGhostOverlay;
+    [ObservableProperty] private int _liveGhostOpacityPercent = 40;
+    [ObservableProperty] private bool _liveHasGhostFrame;
+
+    [RelayCommand]
+    public void CaptureLiveGhostFrame()
+    {
+        if (_liveStackingUseCase is null) return;
+        if (_liveStackingUseCase.CaptureCurrentAsGhostFrame())
+        {
+            LiveHasGhostFrame = true;
+            LiveEnableGhostOverlay = true;
+        }
+    }
+
+    [RelayCommand]
+    public void ClearLiveGhostFrame()
+    {
+        _liveStackingUseCase?.ClearGhostFrame();
+        LiveHasGhostFrame = false;
+        LiveEnableGhostOverlay = false;
+    }
+
+    [ObservableProperty] private double[]? _liveDriftHistoryX;
+    [ObservableProperty] private double[]? _liveDriftHistoryY;
+    [ObservableProperty] private double _liveDriftCurrentX;
+    [ObservableProperty] private double _liveDriftCurrentY;
+    [ObservableProperty] private string _liveDriftStatsText = string.Empty;
+
+    [RelayCommand]
+    public void ResetLiveDriftGraph()
+    {
+        _liveStackingUseCase?.ResetDriftGraph();
+        LiveDriftHistoryX = null;
+        LiveDriftHistoryY = null;
+        LiveDriftCurrentX = 0;
+        LiveDriftCurrentY = 0;
+        LiveDriftStatsText = string.Empty;
     }
 
     // 7. Lot 1 : Pause Stack, Histogramme & Balance des Blancs
@@ -1046,7 +1163,28 @@ public partial class MainWindowViewModel
                 DeconvolutionStrength = Math.Clamp(LiveDeconvolutionStrength, 0.0, 1.5),
                 EnableSolarHAlphaColorize = LiveEnableSolarHAlpha,
                 HAlphaContrast = Math.Clamp(LiveHAlphaContrast, 0.4, 2.5)
-            }
+            },
+            Roi = new LiveRoiSettings
+            {
+                Enabled = LiveRoiEnabled,
+                X = Math.Max(0, LiveRoiX),
+                Y = Math.Max(0, LiveRoiY),
+                Width = Math.Clamp(LiveRoiWidth, 32, 4096),
+                Height = Math.Clamp(LiveRoiHeight, 32, 4096),
+                AutoTrack = LiveRoiAutoTrack
+            },
+            DisplayFx = new LiveDisplayFxSettings
+            {
+                ChannelMode = (LiveChannelDisplayMode)Math.Clamp(LiveChannelModeIndex, 0, 6),
+                InvertNegative = LiveInvertNegative,
+                FlipHorizontal = LiveFlipHorizontal,
+                FlipVertical = LiveFlipVertical,
+                Rotation = (LiveDisplayRotation)Math.Clamp(LiveDisplayRotationIndex, 0, 3),
+                EnableGhostOverlay = LiveEnableGhostOverlay,
+                GhostOpacityPercent = Math.Clamp(LiveGhostOpacityPercent, 0, 100)
+            },
+            ReticuleMode = (LiveReticuleMode)Math.Clamp(LiveReticuleModeIndex, 0, 4),
+            EnableDriftGraph = true
         };
     }
 
@@ -1164,6 +1302,18 @@ public partial class MainWindowViewModel
     partial void OnLiveSeeingAutoThresholdChanged(bool value) => PushLiveStackingOptionsToEngine();
     partial void OnLiveSeeingManualThresholdChanged(double value) => PushLiveStackingOptionsToEngine();
     partial void OnLiveSeeingPercentThresholdChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRoiEnabledChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRoiAutoTrackChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRoiWidthChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRoiHeightChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveReticuleModeIndexChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveChannelModeIndexChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveInvertNegativeChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveFlipHorizontalChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveFlipVerticalChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveDisplayRotationIndexChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableGhostOverlayChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveGhostOpacityPercentChanged(int value) => PushLiveStackingOptionsToEngine();
 
     private void OnLiveDisplayUpdated(LiveDisplayOutput output)
     {
@@ -1237,6 +1387,29 @@ public partial class MainWindowViewModel
                     ? Loc.Get("LiveStacking.AdcAligned")
                     : Loc.Get("LiveStacking.AdcMisaligned");
                 LiveAdcDetailsText = $"{Loc.Format("LiveStacking.AdcMagnitude", adc.MagnitudePx)} • {Loc.Format("LiveStacking.AdcAngle", adc.AngleDeg)}";
+            }
+
+            LiveHasGhostFrame = tel.HasGhostFrame;
+            if (LiveRoiEnabled && tel.ActiveRoiWidth > 0)
+            {
+                LiveRoiStatusText = $"{tel.ActiveRoiWidth}×{tel.ActiveRoiHeight} @ ({tel.ActiveRoiX},{tel.ActiveRoiY})";
+            }
+
+            if (tel.DriftSnapshot is { SampleCount: > 0 } drift)
+            {
+                LiveDriftHistoryX = drift.HistoryX;
+                LiveDriftHistoryY = drift.HistoryY;
+                LiveDriftCurrentX = drift.CurrentDx;
+                LiveDriftCurrentY = drift.CurrentDy;
+                LiveDriftStatsText = Loc.Format("LiveStacking.DriftStats", drift.MaxDriftPx, drift.DriftRatePxPerMin);
+            }
+
+            if (tel.CollimationMeasurement is { } col)
+            {
+                LiveCollimationMeasurement = col;
+                LiveCollimationStatusText = col.IsValid
+                    ? Loc.Format("LiveStacking.CollimationScore", col.ScorePercent, col.ConcentricityErrorPx)
+                    : Loc.Get("LiveStacking.CollimationNoTarget");
             }
 
             if (tel.LocalVideoState is { IsLoaded: true } lvs)
