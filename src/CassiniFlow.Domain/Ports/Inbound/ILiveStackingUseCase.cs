@@ -1,5 +1,6 @@
 using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Ports.Outbound;
+using CassiniFlow.Domain.Services;
 
 namespace CassiniFlow.Domain.Ports.Inbound;
 
@@ -24,6 +25,16 @@ public interface ILiveStackingUseCase : IDisposable
     event Action<string>? SessionError;
 
     /// <summary>
+    /// Événement déclenché à chaque changement d'état de l'enregistrement SER avancé (séquences, pause seeing, fin).
+    /// </summary>
+    event Action<SerRecordingStatus>? SerStatusChanged;
+
+    /// <summary>
+    /// Événement déclenché pendant la capture d'un Master Dark / Master Flat en direct.
+    /// </summary>
+    event Action<LiveCalibrationProgress>? CalibrationProgressChanged;
+
+    /// <summary>
     /// Contrôleur optionnel de lecture vidéo locale si le pilote sous-jacent le supporte.
     /// </summary>
     ILocalVideoPlaybackControl? LocalVideoControl { get; }
@@ -46,6 +57,10 @@ public interface ILiveStackingUseCase : IDisposable
     bool IsConnected { get; }
     bool IsRunning { get; }
     bool IsRecordingSer { get; }
+    bool IsStackingPaused { get; }
+    LiveCalibrationMode CalibrationCaptureMode { get; }
+    bool HasMasterDark { get; }
+    bool HasMasterFlat { get; }
     CameraDeviceInfo? ConnectedCamera { get; }
 
     /// <summary>
@@ -87,4 +102,74 @@ public interface ILiveStackingUseCase : IDisposable
     /// Arrête et finalise l'enregistrement du fichier .SER en arrière-plan.
     /// </summary>
     string? StopBackgroundSerRecording();
+
+    /// <summary>
+    /// Active ou désactive la pause de l'empilement tout en conservant le flux caméra, la prévisualisation et les mesures en direct.
+    /// </summary>
+    void SetStackingPaused(bool paused);
+
+    /// <summary>
+    /// Lance la capture en direct de <paramref name="frameCount"/> trames Dark pour construire un Master Dark.
+    /// </summary>
+    Task StartLiveDarkCaptureAsync(int frameCount);
+
+    /// <summary>
+    /// Lance la capture en direct de <paramref name="frameCount"/> trames Flat pour construire un Master Flat.
+    /// </summary>
+    Task StartLiveFlatCaptureAsync(int frameCount);
+
+    /// <summary>
+    /// Annule la capture de calibration en direct en cours.
+    /// </summary>
+    void CancelLiveCalibrationCapture();
+
+    /// <summary>
+    /// Supprime le Master Dark actif du moteur de calibration en direct.
+    /// </summary>
+    void ClearLiveMasterDark();
+
+    /// <summary>
+    /// Supprime le Master Flat actif du moteur de calibration en direct.
+    /// </summary>
+    void ClearLiveMasterFlat();
+
+    /// <summary>
+    /// Calcule et applique automatiquement les bornes Black/White d'affichage (Auto-Stretch).
+    /// </summary>
+    AutoStretchResult ComputeAndApplyAutoStretch();
+
+    /// <summary>
+    /// Calcule et applique automatiquement les gains R/G/B de balance des blancs d'affichage.
+    /// </summary>
+    AutoWhiteBalanceResult ComputeAndApplyAutoWhiteBalance(AutoWhiteBalanceMode? mode = null);
+
+    /// <summary>
+    /// Réinitialise les réglages d'histogramme (Black/White/Gamma) et de balance des blancs d'affichage.
+    /// </summary>
+    void ResetDisplayHistogramAndWb();
+
+    /// <summary>
+    /// Réinitialise le score pic mémorisé de l'assistant de mise au point.
+    /// </summary>
+    void ResetFocusAssistantPeak();
+
+    /// <summary>
+    /// Réinitialise l'historique du moniteur de seeing.
+    /// </summary>
+    void ResetSeeingMonitor();
+
+    /// <summary>
+    /// Démarre une session d'enregistrement SER avancée (limites, séquences multi-captures, nommage WinJUPOS, sidecar, déclenchement par seeing).
+    /// </summary>
+    Task<IReadOnlyList<string>> StartAdvancedSerRecordingAsync(SerCaptureOptions options, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Force l'enregistrement et la finalisation idempotente immédiate de la capture SER active (et du sidecar).
+    /// </summary>
+    Task EmergencySaveAsync();
+
+    /// <summary>
+    /// Version synchrone thread-safe et idempotente de <see cref="EmergencySaveAsync"/>.
+    /// </summary>
+    void EmergencySave();
 }

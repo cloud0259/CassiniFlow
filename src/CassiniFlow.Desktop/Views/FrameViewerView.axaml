@@ -33,6 +33,8 @@
                     <CheckBox Content="{loc:Tr LiveStacking.WaveletsEnable}" IsChecked="{Binding LiveEnableSharpening}" FontWeight="SemiBold" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     <ToggleButton Content="{loc:Tr LiveStacking.WaveletsCompareRaw}" IsChecked="{Binding LiveWaveletBypassCompare}" Padding="8,2" FontSize="11" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     <CheckBox Content="{loc:Tr LiveStacking.EnableDigitalAdc}" IsChecked="{Binding LiveEnableDigitalAdc}" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <CheckBox Content="{loc:Tr LiveStacking.HighlightOverexposed}" IsChecked="{Binding LiveHighlightOverExposed}" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <Button Content="{Binding PauseResumeLiveStackButtonText}" Command="{Binding ToggleLiveStackPauseCommand}" IsEnabled="{Binding IsLiveStackingActive}" Padding="8,2" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <Button Content="{loc:Tr LiveStacking.ResetStack}" Command="{Binding ResetLiveStackCommand}" IsEnabled="{Binding IsLiveStackingActive}" Padding="8,2" FontSize="11" VerticalAlignment="Center"/>
                 </WrapPanel>
             </StackPanel>
@@ -196,9 +198,10 @@
 
                 <Separator Background="{DynamicResource AppBorderBrush}"/>
 
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock Grid.Column="0" Text="{Binding LiveHudAcceptedRejectedText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="{Binding LiveHudSeeingText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppStatusSuccess}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding LiveSerStatusSummaryText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppBadgeAccent}" VerticalAlignment="Center" Margin="8,0" IsVisible="{Binding IsLiveRecordingSer}"/>
+                    <TextBlock Grid.Column="2" Text="{Binding LiveHudSeeingText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppStatusSuccess}" VerticalAlignment="Center"/>
                 </Grid>
             </StackPanel>
         </Border>

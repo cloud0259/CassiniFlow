@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using CassiniFlow.Desktop.Localization;
 using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Ports.Inbound;
+using CassiniFlow.Domain.Services;
 
 namespace CassiniFlow.Desktop.ViewModels;
 
@@ -17,6 +18,7 @@ public partial class MainWindowViewModel
     private bool _updatingVideoProgressFromTelemetry;
     private bool _updatingPauseFromTelemetry;
     private long _expectedPauseRevision;
+    private CancellationTokenSource? _serRecordingCts;
 
     public ObservableCollection<CameraDeviceInfo> AvailableCameras { get; } = [];
 
@@ -346,6 +348,215 @@ public partial class MainWindowViewModel
     [ObservableProperty] private bool _isLiveSection2Expanded = false;
     [ObservableProperty] private bool _isLiveSection3Expanded = true;
     [ObservableProperty] private bool _isLiveSection4Expanded = false;
+    [ObservableProperty] private bool _isLiveSectionHistogramExpanded = true;
+    [ObservableProperty] private bool _isLiveSectionCalibrationExpanded = false;
+    [ObservableProperty] private bool _isLiveSectionFocusSeeingExpanded = false;
+    [ObservableProperty] private bool _isLiveSectionAdvancedEnhancementExpanded = false;
+
+    // 7. Lot 1 : Pause Stack, Histogramme & Balance des Blancs
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PauseResumeLiveStackButtonText))]
+    private bool _isLiveStackingPaused;
+
+    public string PauseResumeLiveStackButtonText => IsLiveStackingPaused
+        ? Loc.Get("LiveStacking.ResumeStack")
+        : Loc.Get("LiveStacking.PauseStack");
+
+    [RelayCommand]
+    public void ToggleLiveStackPause()
+    {
+        if (_liveStackingUseCase is null) return;
+        IsLiveStackingPaused = !IsLiveStackingPaused;
+        _liveStackingUseCase.SetStackingPaused(IsLiveStackingPaused);
+    }
+
+    [ObservableProperty] private LiveHistogramData? _liveHistogramData;
+    [ObservableProperty] private bool _liveHistogramLogScale;
+    [ObservableProperty] private bool _liveHighlightOverExposed;
+    [ObservableProperty] private int _liveOverExposedThreshold = 254;
+    [ObservableProperty] private string _liveHistogramSaturatedText = "Saturés : 0.00 %";
+    [ObservableProperty] private double _liveWbGainR = 1.0;
+    [ObservableProperty] private double _liveWbGainG = 1.0;
+    [ObservableProperty] private double _liveWbGainB = 1.0;
+
+    [RelayCommand]
+    public void AutoStretchLive()
+    {
+        if (_liveStackingUseCase is null) return;
+        var res = _liveStackingUseCase.ComputeAndApplyAutoStretch();
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveDisplayBlackPoint = res.BlackPoint8Bit;
+            LiveDisplayWhitePoint = res.WhitePoint8Bit;
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+    }
+
+    [RelayCommand]
+    public void AutoWbGrayWorldLive() => ApplyAutoWb(AutoWhiteBalanceMode.GrayWorld);
+
+    [RelayCommand]
+    public void AutoWbPlanetaryLive() => ApplyAutoWb(AutoWhiteBalanceMode.Planetary);
+
+    private void ApplyAutoWb(AutoWhiteBalanceMode mode)
+    {
+        if (_liveStackingUseCase is null) return;
+        var res = _liveStackingUseCase.ComputeAndApplyAutoWhiteBalance(mode);
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveWbGainR = Math.Round(res.GainR, 2);
+            LiveWbGainG = Math.Round(res.GainG, 2);
+            LiveWbGainB = Math.Round(res.GainB, 2);
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+    }
+
+    [RelayCommand]
+    public void ResetLiveDisplayLevelsAndWb()
+    {
+        if (_liveStackingUseCase is null) return;
+        _liveStackingUseCase.ResetDisplayHistogramAndWb();
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveDisplayBlackPoint = 0;
+            LiveDisplayWhitePoint = 255;
+            LiveDisplayGamma = 1.0;
+            LiveWbGainR = 1.0;
+            LiveWbGainG = 1.0;
+            LiveWbGainB = 1.0;
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+    }
+
+    // 8. Lot 1 : Calibration Live (Dark, Flat, Pixels chauds/froids, Banding H/V)
+    [ObservableProperty] private bool _liveEnableDarkSubtraction;
+    [ObservableProperty] private bool _liveEnableFlatDivision;
+    [ObservableProperty] private bool _liveRemoveHotPixels;
+    [ObservableProperty] private bool _liveRemoveColdPixels;
+    [ObservableProperty] private int _liveHotColdThresholdPercent = 15;
+    [ObservableProperty] private bool _liveEnableHorizontalBanding;
+    [ObservableProperty] private bool _liveEnableVerticalBanding;
+    [ObservableProperty] private double _liveBandingStrength = 1.0;
+    [ObservableProperty] private int _liveCalibrationFrameCount = 16;
+    [ObservableProperty] private bool _liveHasMasterDark;
+    [ObservableProperty] private bool _liveHasMasterFlat;
+    [ObservableProperty] private bool _liveIsCapturingCalibration;
+    [ObservableProperty] private string _liveCalibrationStatusText = string.Empty;
+
+    [RelayCommand]
+    public async Task CaptureLiveDarkAsync()
+    {
+        if (_liveStackingUseCase is null || !IsLiveStackingActive) return;
+        await _liveStackingUseCase.StartLiveDarkCaptureAsync(Math.Clamp(LiveCalibrationFrameCount, 1, 512));
+    }
+
+    [RelayCommand]
+    public async Task CaptureLiveFlatAsync()
+    {
+        if (_liveStackingUseCase is null || !IsLiveStackingActive) return;
+        await _liveStackingUseCase.StartLiveFlatCaptureAsync(Math.Clamp(LiveCalibrationFrameCount, 1, 512));
+    }
+
+    [RelayCommand]
+    public void CancelLiveCalibrationCapture() => _liveStackingUseCase?.CancelLiveCalibrationCapture();
+
+    [RelayCommand]
+    public void ClearLiveMasterDark()
+    {
+        _liveStackingUseCase?.ClearLiveMasterDark();
+        LiveHasMasterDark = false;
+    }
+
+    [RelayCommand]
+    public void ClearLiveMasterFlat()
+    {
+        _liveStackingUseCase?.ClearLiveMasterFlat();
+        LiveHasMasterFlat = false;
+    }
+
+    // 9. Lot 1 : Améliorations Visuelles Non-Destructives (Bilatéral, Déconvolution, H-Alpha)
+    [ObservableProperty] private bool _liveEnableBilateralFilter;
+    [ObservableProperty] private double _liveBilateralStrength = 0.5;
+    [ObservableProperty] private int _liveBilateralRadius = 2;
+    [ObservableProperty] private int _liveDeconvolutionModeIndex;
+    [ObservableProperty] private int _liveDeconvolutionIterations = 5;
+    [ObservableProperty] private double _liveDeconvolutionStrength = 0.5;
+    [ObservableProperty] private bool _liveEnableSolarHAlpha;
+    [ObservableProperty] private double _liveHAlphaContrast = 1.0;
+
+    // 10. Lot 1 : Focus Assistant, Seeing Monitor & Indicateur ADC
+    [ObservableProperty] private bool _liveFocusAssistantEnabled;
+    [ObservableProperty] private int _liveFocusStrategyIndex;
+    [ObservableProperty] private double[]? _liveFocusHistory;
+    [ObservableProperty] private double _liveFocusScore;
+    [ObservableProperty] private double _liveFocusPeak;
+    [ObservableProperty] private string _liveFocusScoreText = "Score : 0.0";
+    [ObservableProperty] private string _liveFocusPeakText = "Pic : 0.0";
+
+    [RelayCommand]
+    public void ResetLiveFocusPeak()
+    {
+        _liveStackingUseCase?.ResetFocusAssistantPeak();
+        LiveFocusPeak = 0.0;
+        LiveFocusPeakText = Loc.Format("LiveStacking.FocusPeak", 0.0);
+    }
+
+    [ObservableProperty] private bool _liveSeeingMonitorEnabled;
+    [ObservableProperty] private bool _liveSeeingAutoThreshold = true;
+    [ObservableProperty] private double _liveSeeingManualThreshold;
+    [ObservableProperty] private double _liveSeeingPercentThreshold = 60.0;
+    [ObservableProperty] private double[]? _liveSeeingHistory;
+    [ObservableProperty] private double _liveSeeingScore;
+    [ObservableProperty] private double _liveSeeingThreshold;
+    [ObservableProperty] private bool _liveSeeingTriggerActive;
+    [ObservableProperty] private string _liveSeeingStatusText = string.Empty;
+
+    [RelayCommand]
+    public void ResetLiveSeeingMonitor()
+    {
+        _liveStackingUseCase?.ResetSeeingMonitor();
+        LiveSeeingHistory = null;
+        LiveSeeingScore = 0.0;
+        LiveSeeingThreshold = 0.0;
+    }
+
+    [ObservableProperty]
+    private AtmosphericDispersionCorrector.AdcAlignmentMeasurement _liveAdcMeasurement =
+        new(0, 0, 0, 0, 0, 0, true);
+    [ObservableProperty] private string _liveAdcStatusText = string.Empty;
+    [ObservableProperty] private string _liveAdcDetailsText = string.Empty;
+
+    // 11. Lot 1 : Capture SER Avancée (Limites, Séquences, WinJUPOS, Sidecar, Seeing Trigger)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLiveSerFrameLimited))]
+    [NotifyPropertyChangedFor(nameof(IsLiveSerTimeLimited))]
+    private int _liveSerLimitModeIndex;
+
+    public bool IsLiveSerFrameLimited => LiveSerLimitModeIndex == (int)SerCaptureLimitMode.FrameLimited;
+    public bool IsLiveSerTimeLimited => LiveSerLimitModeIndex == (int)SerCaptureLimitMode.TimeLimited;
+
+    [ObservableProperty] private int _liveSerMaxFrames = 1000;
+    [ObservableProperty] private double _liveSerDurationSeconds = 60.0;
+    [ObservableProperty] private int _liveSerSequenceCount = 1;
+    [ObservableProperty] private double _liveSerSequencePauseSeconds;
+    [ObservableProperty] private bool _liveSerUseWinJuposNaming;
+    [ObservableProperty] private string _liveSerWinJuposTarget = "Jupiter";
+    [ObservableProperty] private bool _liveSerWriteSidecar = true;
+    [ObservableProperty] private bool _liveSerUseSeeingTrigger;
+    [ObservableProperty] private bool _isLiveSerPausedBySeeing;
+    [ObservableProperty] private string _liveSerStatusSummaryText = string.Empty;
 
     public bool IsWorkflowLiveStacking => WorkflowMode == StackingWorkflowMode.LiveStacking;
     public bool IsFileWorkflowMode => WorkflowMode != StackingWorkflowMode.LiveStacking;
@@ -370,8 +581,62 @@ public partial class MainWindowViewModel
         {
             _liveStackingUseCase.DisplayUpdated += OnLiveDisplayUpdated;
             _liveStackingUseCase.SessionError += OnLiveSessionError;
+            _liveStackingUseCase.SerStatusChanged += OnLiveSerStatusChanged;
+            _liveStackingUseCase.CalibrationProgressChanged += OnLiveCalibrationProgressChanged;
             RefreshLiveCameras();
         }
+    }
+
+    private void OnLiveSerStatusChanged(SerRecordingStatus status)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsLiveRecordingSer = status.IsRecording;
+            LiveRecordedSerFrames = (int)Math.Min(int.MaxValue, status.FramesRecorded);
+            IsLiveSerPausedBySeeing = status.IsPausedBySeeing;
+
+            if (status.IsRecording)
+            {
+                string seq = status.SequenceTotal > 1
+                    ? $"{Loc.Format("LiveStacking.SerSequenceProgress", status.SequenceIndex, status.SequenceTotal)} • "
+                    : string.Empty;
+                string seeingState = status.IsPausedBySeeing
+                    ? $" ({Loc.Get("LiveStacking.SerPausedBySeeing")})"
+                    : string.Empty;
+                LiveSerStatusSummaryText = $"{seq}{status.FramesRecorded} f • {status.ElapsedSeconds:F1} s{seeingState}";
+            }
+            else if (status.Completed && !string.IsNullOrEmpty(status.LastCompletedFilePath))
+            {
+                LiveSerStatusSummaryText = string.Empty;
+                ViewerStatusText = Loc.Format("LiveStacking.SerRecordingStopped", Path.GetFileName(status.LastCompletedFilePath), status.FramesRecorded);
+            }
+        });
+    }
+
+    private void OnLiveCalibrationProgressChanged(LiveCalibrationProgress progress)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            LiveHasMasterDark = progress.HasMasterDark;
+            LiveHasMasterFlat = progress.HasMasterFlat;
+            LiveIsCapturingCalibration = progress.Mode != LiveCalibrationMode.None && !progress.IsCompleted;
+
+            if (LiveIsCapturingCalibration)
+            {
+                LiveCalibrationStatusText = Loc.Format("LiveStacking.CalibrationProgress", progress.CapturedFrames, progress.TargetFrames);
+            }
+            else if (progress.HasMasterDark || progress.HasMasterFlat)
+            {
+                var parts = new List<string>(2);
+                if (progress.HasMasterDark) parts.Add(Loc.Get("LiveStacking.MasterDarkLoaded"));
+                if (progress.HasMasterFlat) parts.Add(Loc.Get("LiveStacking.MasterFlatLoaded"));
+                LiveCalibrationStatusText = string.Join(" • ", parts);
+            }
+            else
+            {
+                LiveCalibrationStatusText = string.Empty;
+            }
+        });
     }
 
     private void OnLiveSessionError(string message)
@@ -512,20 +777,66 @@ public partial class MainWindowViewModel
 
         if (IsLiveRecordingSer)
         {
+            _serRecordingCts?.Cancel();
+            _serRecordingCts?.Dispose();
+            _serRecordingCts = null;
+
             string? path = _liveStackingUseCase.StopBackgroundSerRecording();
             IsLiveRecordingSer = false;
+            IsLiveSerPausedBySeeing = false;
+            LiveSerStatusSummaryText = string.Empty;
             if (!string.IsNullOrEmpty(path))
             {
-                ViewerStatusText = $"✔ SER : {Path.GetFileName(path)} ({LiveRecordedSerFrames} frames)";
+                ViewerStatusText = Loc.Format("LiveStacking.SerRecordingStopped", Path.GetFileName(path), LiveRecordedSerFrames);
             }
         }
         else
         {
             string outDir = GetEffectiveLiveOutputDirectory();
-            string path = _liveStackingUseCase.StartBackgroundSerRecording(outDir, LiveFilePrefix);
+            var serOpts = new SerCaptureOptions
+            {
+                LimitMode = (SerCaptureLimitMode)Math.Clamp(LiveSerLimitModeIndex, 0, 2),
+                MaxFrames = Math.Clamp(LiveSerMaxFrames, 1, 10_000_000),
+                DurationSeconds = Math.Clamp(LiveSerDurationSeconds, 1.0, 86400.0),
+                SequenceCount = Math.Clamp(LiveSerSequenceCount, 1, 100),
+                InterCapturePauseSeconds = Math.Clamp(LiveSerSequencePauseSeconds, 0.0, 3600.0),
+                UseWinJuposNaming = LiveSerUseWinJuposNaming,
+                WinJuposTargetName = LiveSerWinJuposTarget,
+                WriteCameraSettingsSidecar = LiveSerWriteSidecar,
+                UseSeeingMonitorTrigger = LiveSerUseSeeingTrigger,
+                OutputDirectory = outDir,
+                FilePrefix = LiveFilePrefix
+            };
+
+            _serRecordingCts?.Cancel();
+            _serRecordingCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _serRecordingCts = cts;
+
             LiveRecordedSerFrames = 0;
             IsLiveRecordingSer = true;
-            ViewerStatusText = $"● REC SER : {Path.GetFileName(path)}";
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _liveStackingUseCase.StartAdvancedSerRecordingAsync(serOpts, cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.UIThread.Post(() => ViewerStatusText = ex.Message);
+                }
+                finally
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        IsLiveRecordingSer = _liveStackingUseCase?.IsRecordingSer ?? false;
+                    });
+                }
+            });
         }
     }
 
@@ -635,7 +946,43 @@ public partial class MainWindowViewModel
             AutoDigitalAdc = LiveAutoDigitalAdc,
             DisplayGamma = Math.Clamp(LiveDisplayGamma, 0.2, 3.0),
             DisplayBlackPoint8Bit = Math.Clamp(LiveDisplayBlackPoint, 0, 240),
-            DisplayWhitePoint8Bit = Math.Clamp(LiveDisplayWhitePoint, Math.Max(15, LiveDisplayBlackPoint + 5), 255)
+            DisplayWhitePoint8Bit = Math.Clamp(LiveDisplayWhitePoint, Math.Max(15, LiveDisplayBlackPoint + 5), 255),
+            IsStackingPaused = IsLiveStackingPaused,
+            WhiteBalanceGainR = Math.Clamp(LiveWbGainR, 0.2, 4.0),
+            WhiteBalanceGainG = Math.Clamp(LiveWbGainG, 0.2, 4.0),
+            WhiteBalanceGainB = Math.Clamp(LiveWbGainB, 0.2, 4.0),
+            HighlightOverExposed = LiveHighlightOverExposed,
+            OverExposedThreshold8Bit = Math.Clamp(LiveOverExposedThreshold, 200, 255),
+            HistogramLogScale = LiveHistogramLogScale,
+            FocusAssistantEnabled = LiveFocusAssistantEnabled,
+            FocusStrategy = (LiveFocusMetricStrategy)Math.Clamp(LiveFocusStrategyIndex, 0, 4),
+            SeeingMonitorEnabled = LiveSeeingMonitorEnabled,
+            SeeingAutoThreshold = LiveSeeingAutoThreshold,
+            SeeingManualThreshold = Math.Max(0.0, LiveSeeingManualThreshold),
+            SeeingPercentThreshold = Math.Clamp(LiveSeeingPercentThreshold, 5.0, 95.0),
+            Calibration = new LiveCalibrationOptions
+            {
+                EnableDarkSubtraction = LiveEnableDarkSubtraction,
+                EnableFlatDivision = LiveEnableFlatDivision,
+                RemoveHotPixels = LiveRemoveHotPixels,
+                RemoveColdPixels = LiveRemoveColdPixels,
+                HotColdThresholdPercent = Math.Clamp(LiveHotColdThresholdPercent, 1, 90),
+                EnableHorizontalBandingSuppression = LiveEnableHorizontalBanding,
+                EnableVerticalBandingSuppression = LiveEnableVerticalBanding,
+                BandingStrength = Math.Clamp(LiveBandingStrength, 0.0, 2.0),
+                CalibrationCaptureFrameCount = Math.Clamp(LiveCalibrationFrameCount, 1, 512)
+            },
+            Enhancements = new LiveEnhancementSettings
+            {
+                EnableBilateralFilter = LiveEnableBilateralFilter,
+                BilateralStrength = Math.Clamp(LiveBilateralStrength, 0.0, 1.0),
+                BilateralSpatialRadius = Math.Clamp(LiveBilateralRadius, 1, 4),
+                DeconvolutionMode = (LiveDeconvolutionMode)Math.Clamp(LiveDeconvolutionModeIndex, 0, 2),
+                DeconvolutionIterations = Math.Clamp(LiveDeconvolutionIterations, 1, 20),
+                DeconvolutionStrength = Math.Clamp(LiveDeconvolutionStrength, 0.0, 1.5),
+                EnableSolarHAlphaColorize = LiveEnableSolarHAlpha,
+                HAlphaContrast = Math.Clamp(LiveHAlphaContrast, 0.4, 2.5)
+            }
         };
     }
 
@@ -725,6 +1072,34 @@ public partial class MainWindowViewModel
     partial void OnLiveEnableDigitalAdcChanged(bool value) => PushLiveStackingOptionsToEngine();
     partial void OnLiveAutoDigitalAdcChanged(bool value) => PushLiveStackingOptionsToEngine();
     partial void OnLiveDisplayGammaChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveHighlightOverExposedChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveOverExposedThresholdChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveHistogramLogScaleChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWbGainRChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWbGainGChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWbGainBChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableDarkSubtractionChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableFlatDivisionChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRemoveHotPixelsChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRemoveColdPixelsChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveHotColdThresholdPercentChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableHorizontalBandingChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableVerticalBandingChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveBandingStrengthChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableBilateralFilterChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveBilateralStrengthChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveBilateralRadiusChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveDeconvolutionModeIndexChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveDeconvolutionIterationsChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveDeconvolutionStrengthChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableSolarHAlphaChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveHAlphaContrastChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveFocusAssistantEnabledChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveFocusStrategyIndexChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveSeeingMonitorEnabledChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveSeeingAutoThresholdChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveSeeingManualThresholdChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveSeeingPercentThresholdChanged(double value) => PushLiveStackingOptionsToEngine();
 
     private void OnLiveDisplayUpdated(LiveDisplayOutput output)
     {
@@ -759,6 +1134,47 @@ public partial class MainWindowViewModel
 
             IsLiveRecordingSer = tel.IsRecordingSer;
             LiveRecordedSerFrames = tel.RecordedSerFrames;
+            IsLiveStackingPaused = tel.IsStackingPaused;
+            LiveHasMasterDark = tel.HasMasterDark;
+            LiveHasMasterFlat = tel.HasMasterFlat;
+            LiveIsCapturingCalibration = tel.IsCapturingCalibration;
+            IsLiveSerPausedBySeeing = tel.IsSerPausedBySeeing;
+
+            if ((latest.Histogram ?? tel.Histogram) is { } hist)
+            {
+                LiveHistogramData = hist;
+                LiveHistogramSaturatedText = Loc.Format("LiveStacking.HistogramSaturated", hist.SaturatedPercent);
+            }
+
+            if (tel.FocusSnapshot is { } focus)
+            {
+                LiveFocusHistory = focus.History;
+                LiveFocusScore = focus.CurrentScore;
+                LiveFocusPeak = focus.PeakScore;
+                LiveFocusScoreText = Loc.Format("LiveStacking.FocusScore", focus.CurrentScore);
+                LiveFocusPeakText = Loc.Format("LiveStacking.FocusPeak", focus.PeakScore);
+            }
+
+            if (tel.SeeingSnapshot is { } seeing)
+            {
+                LiveSeeingHistory = seeing.History;
+                LiveSeeingScore = seeing.CurrentScore;
+                LiveSeeingThreshold = seeing.Threshold;
+                LiveSeeingTriggerActive = seeing.ShouldRecordFrame;
+                LiveSeeingStatusText = seeing.ShouldRecordFrame
+                    ? Loc.Get("LiveStacking.SeeingRecordingActive")
+                    : Loc.Get("LiveStacking.SeeingRecordingPaused");
+            }
+
+            if (tel.AdcMeasurement is { } adc)
+            {
+                LiveAdcMeasurement = adc;
+                LiveAdcStatusText = adc.IsAligned
+                    ? Loc.Get("LiveStacking.AdcAligned")
+                    : Loc.Get("LiveStacking.AdcMisaligned");
+                LiveAdcDetailsText = $"{Loc.Format("LiveStacking.AdcMagnitude", adc.MagnitudePx)} • {Loc.Format("LiveStacking.AdcAngle", adc.AngleDeg)}";
+            }
+
             if (tel.LocalVideoState is { IsLoaded: true } lvs)
             {
                 _updatingVideoProgressFromTelemetry = true;
@@ -786,8 +1202,12 @@ public partial class MainWindowViewModel
     internal void StopLiveSessionIfActive()
     {
         if (_liveStackingUseCase is null) return;
+        _serRecordingCts?.Cancel();
+        _serRecordingCts?.Dispose();
+        _serRecordingCts = null;
         if (IsLiveStackingActive)
         {
+            _liveStackingUseCase.EmergencySave();
             _liveStackingUseCase.StopSession();
             IsLiveStackingActive = false;
             IsLiveRecordingSer = false;
@@ -796,10 +1216,16 @@ public partial class MainWindowViewModel
 
     internal void DisposeLiveStacking()
     {
+        _serRecordingCts?.Cancel();
+        _serRecordingCts?.Dispose();
+        _serRecordingCts = null;
         if (_liveStackingUseCase is not null)
         {
             _liveStackingUseCase.DisplayUpdated -= OnLiveDisplayUpdated;
             _liveStackingUseCase.SessionError -= OnLiveSessionError;
+            _liveStackingUseCase.SerStatusChanged -= OnLiveSerStatusChanged;
+            _liveStackingUseCase.CalibrationProgressChanged -= OnLiveCalibrationProgressChanged;
+            _liveStackingUseCase.EmergencySave();
             _liveStackingUseCase.StopSession();
             _liveStackingUseCase.DisconnectCamera();
         }

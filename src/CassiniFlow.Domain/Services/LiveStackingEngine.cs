@@ -21,8 +21,16 @@ public sealed class LiveStackingEngine : IDisposable
     }
 
     private readonly object _sync = new();
+    private readonly object _processLock = new();
+    private readonly object _histogramLock = new();
     private readonly ISurfaceCorrelator? _surfaceCorrelator;
     private readonly ATrousWaveletEngine _waveletEngine = new();
+    private readonly LiveCalibrationProcessor _calibrationProcessor = new();
+    private readonly LiveEnhancementProcessor _enhancementProcessor = new();
+    private readonly LiveFocusAssistantService _focusAssistant = new();
+    private readonly LiveSeeingMonitorService _seeingMonitor = new();
+    private readonly LiveHistogramData _liveHistogramScratch = new();
+    private readonly LiveHistogramData _displayHistogramScratch = new();
     private readonly List<BufferedFrameEntry> _rollingBuffer = [];
     private readonly Queue<double> _recentScoresWindow = new(128);
     private readonly Queue<double> _recentBrightnessWindow = new(64);
@@ -35,16 +43,29 @@ public sealed class LiveStackingEngine : IDisposable
     private int _height;
     private int _channels;
     private long _stackVersion;
+    private long _resetEpoch;
     private int _evictionsSinceRecompute;
 
     private AstroFrame? _referenceFrame;
     private AstroFrame? _planetReferenceFrame;
     private AstroFrame? _latestLiveFrame;
     private AstroFrame? _latestAlignedLiveFrame;
+    private AstroFrame? _calibrationScratchFrame;
     private double _lastValidCenterX = -1;
     private double _lastValidCenterY = -1;
     private int _lockedRoiSide;
     private long _sequenceCounter;
+
+    private bool _hasLiveHistogram;
+    private bool _hasDisplayHistogram;
+    private bool _preferLiveHistogram;
+    private LiveFocusSnapshot? _latestFocusSnapshot;
+    private LiveSeeingSnapshot? _latestSeeingSnapshot;
+    private AtmosphericDispersionCorrector.AdcAlignmentMeasurement? _latestAdcMeasurement;
+    private bool _isStackingPaused;
+    private bool _isStackingPausedVolatile;
+    private bool _wasStackingPaused;
+    private bool _disposed;
 
     // Cache LUT 16-bit pour ApplyDisplayTransferFunction
     private static readonly object LutCacheLock = new();
@@ -74,6 +95,193 @@ public sealed class LiveStackingEngine : IDisposable
     public long StackVersion
     {
         get { lock (_sync) return _stackVersion; }
+    }
+
+    /// <summary>Processeur de calibration temps réel détenu par le moteur.</summary>
+    public LiveCalibrationProcessor CalibrationProcessor => _calibrationProcessor;
+
+    /// <summary>Indique si un Master Dark est actuellement chargé.</summary>
+    public bool HasMasterDark => _calibrationProcessor.MasterDark is not null;
+
+    /// <summary>Indique si un Master Flat est actuellement chargé.</summary>
+    public bool HasMasterFlat => _calibrationProcessor.MasterFlat is not null;
+
+    /// <summary>Indique si une capture de trames de calibration (Dark/Flat) est en cours.</summary>
+    public bool IsCapturingCalibration => _calibrationProcessor.ActiveCaptureMode != LiveCalibrationMode.None;
+
+    /// <summary>Mode actif de capture de calibration (<c>None</c>, <c>CapturingDark</c> ou <c>CapturingFlat</c>).</summary>
+    public LiveCalibrationMode CalibrationCaptureMode => _calibrationProcessor.ActiveCaptureMode;
+
+    /// <summary>Nombre de trames déjà accumulées pendant la capture de calibration en cours.</summary>
+    public int CalibrationCapturedFrames => _calibrationProcessor.CapturedCalibrationCount;
+
+    /// <summary>Nombre cible de trames à capturer pour la calibration en cours.</summary>
+    public int CalibrationTargetFrames => _calibrationProcessor.TargetCalibrationCount;
+
+    /// <summary>Démarre la capture en direct de <paramref name="frameCount"/> trames Dark.</summary>
+    public void StartLiveDarkCapture(int frameCount)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.StartDarkCapture(frameCount);
+    }
+
+    /// <summary>Démarre la capture en direct de <paramref name="frameCount"/> trames Flat.</summary>
+    public void StartLiveFlatCapture(int frameCount)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.StartFlatCapture(frameCount);
+    }
+
+    /// <summary>Annule la capture de calibration en cours sans altérer les Masters existants.</summary>
+    public void CancelLiveCalibrationCapture()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.CancelCalibrationCapture();
+    }
+
+    /// <summary>Supprime le Master Dark actif.</summary>
+    public void ClearLiveMasterDark()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.ClearMasterDark();
+    }
+
+    /// <summary>Supprime le Master Flat actif.</summary>
+    public void ClearLiveMasterFlat()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.ClearMasterFlat();
+    }
+
+    /// <summary>Définit manuellement un Master Dark (ou <c>null</c> pour effacer).</summary>
+    public void SetMasterDark(AstroFrame? masterDark)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.SetMasterDark(masterDark);
+    }
+
+    /// <summary>Définit manuellement un Master Flat (ou <c>null</c> pour effacer).</summary>
+    public void SetMasterFlat(AstroFrame? masterFlat)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _calibrationProcessor.SetMasterFlat(masterFlat);
+    }
+
+    /// <summary>Réinitialise le score pic de l'assistant de mise au point.</summary>
+    public void ResetFocusAssistantPeak()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _focusAssistant.ResetPeak();
+        lock (_sync)
+        {
+            if (_latestFocusSnapshot is not null)
+            {
+                _latestFocusSnapshot = _latestFocusSnapshot with { PeakScore = 0.0 };
+            }
+        }
+    }
+
+    /// <summary>Réinitialise l'historique et l'instantané du moniteur de seeing.</summary>
+    public void ResetSeeingMonitor()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        _seeingMonitor.Reset();
+        lock (_sync)
+        {
+            _latestSeeingSnapshot = null;
+        }
+    }
+
+    /// <summary>Retourne un instantané thread-safe du dernier histogramme calculé (affichage ou live).</summary>
+    public LiveHistogramData? GetLatestHistogramSnapshot()
+    {
+        lock (_histogramLock)
+        {
+            if (_preferLiveHistogram && _hasLiveHistogram)
+            {
+                return _liveHistogramScratch.Clone();
+            }
+
+            return _hasDisplayHistogram
+                ? _displayHistogramScratch.Clone()
+                : (_hasLiveHistogram ? _liveHistogramScratch.Clone() : null);
+        }
+    }
+
+    /// <summary>
+    /// Calcule les bornes Auto-Stretch (BlackPoint / WhitePoint 8-bit) sur la trame courante pré-étirement.
+    /// </summary>
+    public AutoStretchResult ComputeCurrentAutoStretch(LiveStackingOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+        bool preferRawLive = options?.ViewMode == LiveViewDisplayMode.RawLive;
+        var snap = preferRawLive ? null : GetRawStackedSnapshot();
+
+        AstroFrame? source = snap?.Frame;
+        if (source is null)
+        {
+            lock (_sync)
+            {
+                source = _latestLiveFrame?.Clone();
+            }
+        }
+
+        if (source is null)
+        {
+            return new AutoStretchResult(0, 255);
+        }
+
+        if (options is not null)
+        {
+            var preStretchOpts = options.Clone();
+            preStretchOpts.DisplayBlackPoint8Bit = 0;
+            preStretchOpts.DisplayWhitePoint8Bit = 255;
+            preStretchOpts.DisplayGamma = 1.0;
+            preStretchOpts.HighlightOverExposed = false;
+
+            if (snap is not null &&
+                options.ViewMode != LiveViewDisplayMode.RawStack &&
+                options.ViewMode != LiveViewDisplayMode.SplitRawLiveVsRawStack)
+            {
+                source = RenderDisplayFrameCore(source, snap.Value.StackVersion, preStretchOpts, updateDisplayHistogram: false);
+            }
+            else
+            {
+                source = RenderRawDisplayFrameCore(source, preStretchOpts, updateDisplayHistogram: false);
+            }
+        }
+
+        return LiveAnalysisService.ComputeAutoStretch(source);
+    }
+
+    /// <summary>
+    /// Calcule les gains R/G/B de balance des blancs automatique sur le stack brut courant (ou la dernière trame live).
+    /// </summary>
+    public AutoWhiteBalanceResult ComputeCurrentAutoWhiteBalance(AutoWhiteBalanceMode mode)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+        if (mode == AutoWhiteBalanceMode.None)
+        {
+            return new AutoWhiteBalanceResult(1.0, 1.0, 1.0);
+        }
+
+        AstroFrame? frame = GetRawStackedSnapshot()?.Frame;
+        if (frame is null)
+        {
+            lock (_sync)
+            {
+                frame = _latestLiveFrame?.Clone();
+            }
+        }
+
+        if (frame is null || frame.Channels != 3)
+        {
+            return new AutoWhiteBalanceResult(1.0, 1.0, 1.0);
+        }
+
+        return LiveAnalysisService.ComputeAutoWhiteBalance(frame, mode);
     }
 
     /// <summary>
@@ -113,10 +321,13 @@ public sealed class LiveStackingEngine : IDisposable
     }
 
     /// <summary>
-    /// Réinitialise complètement le buffer glissant, l'accumulateur et les compteurs de session.
+    /// Réinitialise complètement le buffer glissant, l'accumulateur et les compteurs de session
+    /// (tout en conservant la dernière trame live ainsi que les Master Dark / Master Flat).
     /// </summary>
     public void Reset()
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
         lock (_sync)
         {
             _rollingBuffer.Clear();
@@ -133,10 +344,17 @@ public sealed class LiveStackingEngine : IDisposable
             }
             _evictionsSinceRecompute = 0;
             _stackVersion++;
+            Interlocked.Increment(ref _resetEpoch);
             _waveletEngine.InvalidateCache();
             _referenceFrame = null;
             _planetReferenceFrame = null;
             _latestAlignedLiveFrame = null;
+            _latestFocusSnapshot = null;
+            _latestSeeingSnapshot = null;
+            _latestAdcMeasurement = null;
+            _isStackingPaused = false;
+            Volatile.Write(ref _isStackingPausedVolatile, false);
+            _wasStackingPaused = false;
             _lastValidCenterX = -1;
             _lastValidCenterY = -1;
             _lockedRoiSide = 0;
@@ -153,6 +371,15 @@ public sealed class LiveStackingEngine : IDisposable
             _currentShiftY = 0;
             _lastRejectReason = null;
         }
+
+        _focusAssistant.Reset();
+        _seeingMonitor.Reset();
+        lock (_histogramLock)
+        {
+            _hasLiveHistogram = false;
+            _hasDisplayHistogram = false;
+            _preferLiveHistogram = false;
+        }
     }
 
     /// <summary>
@@ -163,29 +390,161 @@ public sealed class LiveStackingEngine : IDisposable
     {
         ArgumentNullException.ThrowIfNull(inputFrame);
         ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
 
-        // 1. Débayérisation à la volée si trame RAW couleur (1 canal ou 3 canaux mono issus d'OpenCV)
-        AstroFrame workingFrame = inputFrame;
-        if (debayerIfRaw && inputFrame.IsBayerRaw)
+        // 1. Calibration pré-débayérisation (sans jamais muter inputFrame ni laisser fuir _calibrationScratchFrame)
+        //    et débayérisation à la volée si trame RAW couleur (1 canal ou 3 canaux mono issus d'OpenCV)
+        AstroFrame workingFrame;
+        bool calibCapturedOnly = false;
+        lock (_processLock)
         {
-            if (inputFrame.Channels == 1)
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+            bool needsCalib = _calibrationProcessor.NeedsProcessing(options.Calibration);
+            workingFrame = inputFrame;
+
+            if (debayerIfRaw && inputFrame.IsBayerRaw && inputFrame.Channels == 3 && ImageProcessor.IsMonochrome(inputFrame))
             {
-                workingFrame = ImageProcessor.Debayer(inputFrame, inputFrame.BayerPattern, DebayerAlgorithm.HqLinear);
+                workingFrame = CollapseMonoToSingleChannel(inputFrame);
             }
-            else if (inputFrame.Channels == 3 && ImageProcessor.IsMonochrome(inputFrame))
+            else if (needsCalib)
             {
-                var mono = CollapseMonoToSingleChannel(inputFrame);
-                workingFrame = ImageProcessor.Debayer(mono, inputFrame.BayerPattern, DebayerAlgorithm.HqLinear);
+                workingFrame = CopyToCalibrationScratch(inputFrame);
+            }
+
+            if (needsCalib)
+            {
+                bool applied = _calibrationProcessor.ProcessFrame(workingFrame, options.Calibration);
+                if (!applied)
+                {
+                    calibCapturedOnly = true;
+                }
+            }
+
+            if (debayerIfRaw && workingFrame.IsBayerRaw && workingFrame.Channels == 1)
+            {
+                workingFrame = ImageProcessor.Debayer(workingFrame, workingFrame.BayerPattern, DebayerAlgorithm.HqLinear);
+            }
+
+            if (ReferenceEquals(workingFrame, inputFrame) || ReferenceEquals(workingFrame, _calibrationScratchFrame))
+            {
+                workingFrame = workingFrame.Clone();
             }
         }
 
+        // 2. Analyse temps réel hors _sync (verrous feuilles uniquement)
+        Volatile.Write(ref _isStackingPausedVolatile, options.IsStackingPaused);
+        lock (_histogramLock)
+        {
+            LiveHistogramData.Compute(workingFrame, _liveHistogramScratch, options.OverExposedThreshold8Bit);
+            _hasLiveHistogram = true;
+            _preferLiveHistogram = calibCapturedOnly || options.IsStackingPaused;
+        }
+
+        LiveFocusSnapshot? focusSnap = options.FocusAssistantEnabled
+            ? _focusAssistant.Evaluate(workingFrame, options.FocusStrategy)
+            : null;
+
+        AtmosphericDispersionCorrector.AdcAlignmentMeasurement? adcMeas = workingFrame.Channels == 3
+            ? AtmosphericDispersionCorrector.MeasureAlignment(workingFrame)
+            : null;
+
+        long epochBefore = Interlocked.Read(ref _resetEpoch);
+        LiveSeeingSnapshot? preStackSeeingSnap = null;
+        if ((calibCapturedOnly || options.IsStackingPaused) && options.SeeingMonitorEnabled)
+        {
+            double liveQuality = StabilisationAndQualityEngine.ComputeQualityScore(
+                workingFrame,
+                options.QualityAlgorithm,
+                noiseRobust: options.NoiseRobust);
+            preStackSeeingSnap = _seeingMonitor.RecordSample(liveQuality, BuildSeeingSettings(options));
+        }
+
+        // 3. Mise à jour atomique de l'état live / empilement sous _sync
+        bool accepted = ProcessFrameLocked(
+            workingFrame,
+            options,
+            calibCapturedOnly,
+            focusSnap,
+            adcMeas,
+            epochBefore,
+            preStackSeeingSnap,
+            out double? seeingQualityInput,
+            out long resetEpoch);
+
+        // 4. Enregistrement Seeing Monitor hors _sync pour respecter la hiérarchie de verrous
+        if (seeingQualityInput.HasValue)
+        {
+            var seeingSnap = _seeingMonitor.RecordSample(seeingQualityInput.Value, BuildSeeingSettings(options));
+            lock (_sync)
+            {
+                if (_resetEpoch == resetEpoch)
+                {
+                    _latestSeeingSnapshot = seeingSnap;
+                }
+            }
+        }
+
+        return accepted;
+    }
+
+    private bool ProcessFrameLocked(
+        AstroFrame workingFrame,
+        LiveStackingOptions options,
+        bool calibCapturedOnly,
+        LiveFocusSnapshot? focusSnap,
+        AtmosphericDispersionCorrector.AdcAlignmentMeasurement? adcMeas,
+        long epochBefore,
+        LiveSeeingSnapshot? preStackSeeingSnap,
+        out double? seeingQualityInput,
+        out long resetEpoch)
+    {
         lock (_sync)
         {
-            _totalFramesReceived++;
-            _sequenceCounter++;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            resetEpoch = _resetEpoch;
+            seeingQualityInput = null;
 
             // Conserver la dernière trame live pour l'affichage brut et le split-screen
-            _latestLiveFrame = ReferenceEquals(workingFrame, inputFrame) ? workingFrame.Clone() : workingFrame;
+            _latestLiveFrame = workingFrame;
+            _latestFocusSnapshot = focusSnap;
+            _latestAdcMeasurement = adcMeas;
+            _isStackingPaused = options.IsStackingPaused;
+
+            if (calibCapturedOnly)
+            {
+                if (_resetEpoch == epochBefore)
+                {
+                    _latestSeeingSnapshot = options.SeeingMonitorEnabled ? preStackSeeingSnap : null;
+                }
+                return false;
+            }
+
+            if (options.IsStackingPaused)
+            {
+                _wasStackingPaused = true;
+                _latestAlignedLiveFrame = null;
+                if (_resetEpoch == epochBefore)
+                {
+                    _latestSeeingSnapshot = options.SeeingMonitorEnabled ? preStackSeeingSnap : null;
+                }
+                if (_rollingBuffer.Count == 0 && (workingFrame.Width != _width || workingFrame.Height != _height || workingFrame.Channels != _channels))
+                {
+                    InitializeDimensions(workingFrame.Width, workingFrame.Height, workingFrame.Channels, workingFrame.OriginalBitDepth);
+                }
+                return false;
+            }
+
+            if (_wasStackingPaused)
+            {
+                _wasStackingPaused = false;
+                _lastValidCenterX = -1;
+                _lastValidCenterY = -1;
+            }
+
+            _totalFramesReceived++;
+            _sequenceCounter++;
 
             // Si les dimensions ou le nombre de canaux changent (ex: changement de ROI), réinitialiser l'accumulateur
             if (workingFrame.Width != _width || workingFrame.Height != _height || workingFrame.Channels != _channels)
@@ -205,6 +564,7 @@ public sealed class LiveStackingEngine : IDisposable
                     {
                         _framesRejectedDriftOrCloud++;
                         _lastRejectReason = "Cloud / Brightness drop";
+                        if (options.SeeingMonitorEnabled) seeingQualityInput = 0.0;
                         return false;
                     }
                 }
@@ -236,6 +596,7 @@ public sealed class LiveStackingEngine : IDisposable
             {
                 _framesRejectedDriftOrCloud++;
                 _lastRejectReason = detection.RejectionReason ?? "Object rejected";
+                if (options.SeeingMonitorEnabled) seeingQualityInput = 0.0;
                 return false;
             }
 
@@ -264,6 +625,7 @@ public sealed class LiveStackingEngine : IDisposable
                     {
                         _framesRejectedDriftOrCloud++;
                         _lastRejectReason = $"Drift jump ({jump:F1} px > {options.MaxDriftPixels} px)";
+                        if (options.SeeingMonitorEnabled) seeingQualityInput = 0.0;
                         return false;
                     }
                 }
@@ -309,6 +671,7 @@ public sealed class LiveStackingEngine : IDisposable
                     {
                         _framesRejectedDriftOrCloud++;
                         _lastRejectReason = "Surface correlation failed";
+                        if (options.SeeingMonitorEnabled) seeingQualityInput = 0.0;
                         return false;
                     }
                     shiftX = corr.ShiftX;
@@ -318,6 +681,7 @@ public sealed class LiveStackingEngine : IDisposable
                     {
                         _framesRejectedDriftOrCloud++;
                         _lastRejectReason = $"Surface drift ({totalDrift:F1} px > {options.MaxDriftPixels} px)";
+                        if (options.SeeingMonitorEnabled) seeingQualityInput = 0.0;
                         return false;
                     }
                 }
@@ -348,6 +712,15 @@ public sealed class LiveStackingEngine : IDisposable
             if (_recentScoresWindow.Count >= 120) _recentScoresWindow.Dequeue();
             _recentScoresWindow.Enqueue(quality);
 
+            if (options.SeeingMonitorEnabled)
+            {
+                seeingQualityInput = quality;
+            }
+            else
+            {
+                _latestSeeingSnapshot = null;
+            }
+
             // Calcul du seuil dynamique de qualité (Quality Gate)
             double dynamicThreshold = ComputeDynamicQualityThreshold(options);
             _thresholdQualityScore = dynamicThreshold;
@@ -371,7 +744,7 @@ public sealed class LiveStackingEngine : IDisposable
             AstroFrame frameToAlign = workingFrame;
             if (options.NormalizeBackground && !useSurfaceAlignment)
             {
-                if (ReferenceEquals(frameToAlign, inputFrame) || ReferenceEquals(frameToAlign, _latestLiveFrame))
+                if (ReferenceEquals(frameToAlign, _latestLiveFrame))
                 {
                     frameToAlign = workingFrame.Clone();
                 }
@@ -390,7 +763,7 @@ public sealed class LiveStackingEngine : IDisposable
             byte[]? coverageMask = null;
             if (Math.Abs(shiftX) < 0.05 && Math.Abs(shiftY) < 0.05)
             {
-                alignedFrame = (ReferenceEquals(frameToAlign, inputFrame) || ReferenceEquals(frameToAlign, _latestLiveFrame))
+                alignedFrame = ReferenceEquals(frameToAlign, _latestLiveFrame)
                     ? frameToAlign.Clone()
                     : frameToAlign;
             }
@@ -493,6 +866,7 @@ public sealed class LiveStackingEngine : IDisposable
     /// </summary>
     public void ResizeBufferCapacity(int newCapacity)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
         lock (_sync)
         {
             PurgeExcessCapacity(Math.Clamp(newCapacity, 5, 1000));
@@ -573,17 +947,36 @@ public sealed class LiveStackingEngine : IDisposable
     /// <summary>
     /// Génère la trame d'affichage temps réel en appliquant de façon non-destructive :
     /// 1) L'ADC numérique (auto ou manuel)
-    /// 2) L'accentuation en direct commutable (Live Sharpening)
-    /// 3) L'étirement d'histogramme / Gamma d'affichage.
+    /// 2) La balance des blancs (auto / manuelle)
+    /// 3) Les ondelettes À Trous en direct (Live Sharpening)
+    /// 4) Les améliorations non-destructives (Bilatéral, Déconvolution, H-Alpha)
+    /// 5) L'étirement d'histogramme / Gamma d'affichage
+    /// 6) L'histogramme d'affichage puis le surlignage des pixels surexposés.
     /// </summary>
     public AstroFrame? GetDisplayFrame(LiveStackingOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
         var snap = GetRawStackedSnapshot();
         if (snap is null) return null;
         return RenderDisplayFrame(snap.Value.Frame, snap.Value.StackVersion, options);
     }
 
     public AstroFrame RenderDisplayFrame(AstroFrame rawStack, long stackVersion, LiveStackingOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(rawStack);
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+        return RenderDisplayFrameCore(rawStack, stackVersion, options, updateDisplayHistogram: true);
+    }
+
+    private AstroFrame RenderDisplayFrameCore(
+        AstroFrame rawStack,
+        long stackVersion,
+        LiveStackingOptions options,
+        bool updateDisplayHistogram)
     {
         AstroFrame frame = rawStack;
         long adcSignature = 0;
@@ -613,13 +1006,25 @@ public sealed class LiveStackingEngine : IDisposable
             }
         }
 
-        // 2. Ondelettes À Trous planétaires en direct (non-destructives, avec cache pyramide sur StackVersion)
+        // 2. Balance des blancs (Auto WB + gains manuels RVB)
+        double gR, gG, gB;
+        (frame, gR, gG, gB) = ApplyDisplayWhiteBalance(frame, options);
+        long preWaveletSignature = HashCode.Combine(
+            adcSignature,
+            (int)Math.Round(gR * 1000.0),
+            (int)Math.Round(gG * 1000.0),
+            (int)Math.Round(gB * 1000.0));
+
+        // 3. Ondelettes À Trous planétaires en direct (non-destructives, avec cache pyramide sur StackVersion + pré-ondelettes)
         if (options.EnableLiveSharpening && options.Wavelets.Enabled && !options.Wavelets.BypassForCompare)
         {
-            frame = _waveletEngine.Process(frame, stackVersion, adcSignature, options.Wavelets);
+            frame = _waveletEngine.Process(frame, stackVersion, preWaveletSignature, options.Wavelets);
         }
 
-        // 3. Étirement d'affichage (Black Point, White Point, Gamma)
+        // 4. Améliorations visuelles non destructives (Déconvolution, Filtre Bilatéral, Colorisation H-Alpha)
+        frame = _enhancementProcessor.ApplyDisplayEnhancements(frame, options.Enhancements);
+
+        // 5. Étirement d'affichage (Black Point, White Point, Gamma)
         if (options.DisplayBlackPoint8Bit > 0 || options.DisplayWhitePoint8Bit < 255 || Math.Abs(options.DisplayGamma - 1.0) > 0.01)
         {
             frame = ApplyDisplayTransferFunction(
@@ -629,15 +1034,52 @@ public sealed class LiveStackingEngine : IDisposable
                 options.DisplayGamma);
         }
 
+        // 6. Histogramme d'affichage (calculé strictement AVANT le surlignage rouge des pixels saturés)
+        if (updateDisplayHistogram)
+        {
+            bool livePriority = Volatile.Read(ref _isStackingPausedVolatile) ||
+                                _calibrationProcessor.ActiveCaptureMode != LiveCalibrationMode.None;
+            lock (_histogramLock)
+            {
+                LiveHistogramData.Compute(frame, _displayHistogramScratch, options.OverExposedThreshold8Bit);
+                _hasDisplayHistogram = true;
+                if (!livePriority)
+                {
+                    _preferLiveHistogram = false;
+                }
+            }
+        }
+
+        // 7. Surlignage des pixels surexposés (strictement en DERNIER)
+        if (options.HighlightOverExposed)
+        {
+            frame = LiveAnalysisService.ApplyOverExposedHighlight(frame, options.OverExposedThreshold8Bit);
+        }
+
         return frame;
     }
 
     /// <summary>
-    /// Rendu brut sans ondelettes (ADC + étirement/gamma uniquement) pour la comparaison Split-Screen.
+    /// Rendu brut sans ondelettes ni améliorations (ADC + Balance des blancs + étirement/gamma + surexposition)
+    /// pour la comparaison Split-Screen ou les modes RawLive / RawStack.
     /// </summary>
-    public AstroFrame RenderRawDisplayFrame(AstroFrame rawOrLive, LiveStackingOptions options)
+    public AstroFrame RenderRawDisplayFrame(AstroFrame rawOrLive, LiveStackingOptions options, bool updateDisplayHistogram = false)
+    {
+        ArgumentNullException.ThrowIfNull(rawOrLive);
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+        return RenderRawDisplayFrameCore(rawOrLive, options, updateDisplayHistogram);
+    }
+
+    private AstroFrame RenderRawDisplayFrameCore(
+        AstroFrame rawOrLive,
+        LiveStackingOptions options,
+        bool updateDisplayHistogram)
     {
         AstroFrame frame = rawOrLive;
+
+        // 1. ADC numérique
         if (options.EnableDigitalAdc && frame.Channels == 3)
         {
             if (options.AutoDigitalAdc)
@@ -656,6 +1098,10 @@ public sealed class LiveStackingEngine : IDisposable
             }
         }
 
+        // 2. Balance des blancs
+        (frame, _, _, _) = ApplyDisplayWhiteBalance(frame, options);
+
+        // 3. Étirement d'affichage
         if (options.DisplayBlackPoint8Bit > 0 || options.DisplayWhitePoint8Bit < 255 || Math.Abs(options.DisplayGamma - 1.0) > 0.01)
         {
             frame = ApplyDisplayTransferFunction(
@@ -665,8 +1111,93 @@ public sealed class LiveStackingEngine : IDisposable
                 options.DisplayGamma);
         }
 
+        // 4. Histogramme d'affichage (avant surlignage rouge)
+        lock (_histogramLock)
+        {
+            if (updateDisplayHistogram || !_hasDisplayHistogram)
+            {
+                LiveHistogramData.Compute(frame, _displayHistogramScratch, options.OverExposedThreshold8Bit);
+                _hasDisplayHistogram = true;
+                if (updateDisplayHistogram)
+                {
+                    _preferLiveHistogram = false;
+                }
+            }
+        }
+
+        // 5. Surlignage des pixels surexposés (strictement en DERNIER)
+        if (options.HighlightOverExposed)
+        {
+            frame = LiveAnalysisService.ApplyOverExposedHighlight(frame, options.OverExposedThreshold8Bit);
+        }
+
         return frame;
     }
+
+    private static (AstroFrame Frame, double GainR, double GainG, double GainB) ApplyDisplayWhiteBalance(
+        AstroFrame frame,
+        LiveStackingOptions options)
+    {
+        double gR = double.IsFinite(options.WhiteBalanceGainR) ? options.WhiteBalanceGainR : 1.0;
+        double gG = double.IsFinite(options.WhiteBalanceGainG) ? options.WhiteBalanceGainG : 1.0;
+        double gB = double.IsFinite(options.WhiteBalanceGainB) ? options.WhiteBalanceGainB : 1.0;
+
+        if (frame.Channels != 3)
+        {
+            return (frame, gR, gG, gB);
+        }
+
+        if (options.AutoWhiteBalanceMode != AutoWhiteBalanceMode.None)
+        {
+            var awb = LiveAnalysisService.ComputeAutoWhiteBalance(frame, options.AutoWhiteBalanceMode);
+            gR *= awb.GainR;
+            gG *= awb.GainG;
+            gB *= awb.GainB;
+        }
+
+        frame = LiveAnalysisService.ApplyWhiteBalanceGains(frame, gR, gG, gB);
+        return (frame, gR, gG, gB);
+    }
+
+    private AstroFrame CopyToCalibrationScratch(AstroFrame src)
+    {
+        int len = src.Width * src.Height * src.Channels;
+        if (len <= 0 || src.Data.Length < len)
+        {
+            return src;
+        }
+
+        if (_calibrationScratchFrame is null || _calibrationScratchFrame.Data.Length != len)
+        {
+            _calibrationScratchFrame = new AstroFrame(src.Width, src.Height, src.Channels, src.OriginalBitDepth);
+        }
+        else
+        {
+            _calibrationScratchFrame.Width = src.Width;
+            _calibrationScratchFrame.Height = src.Height;
+            _calibrationScratchFrame.Channels = src.Channels;
+            _calibrationScratchFrame.OriginalBitDepth = src.OriginalBitDepth;
+        }
+
+        _calibrationScratchFrame.FrameIndex = src.FrameIndex;
+        _calibrationScratchFrame.IsBayerRaw = src.IsBayerRaw;
+        _calibrationScratchFrame.BayerPattern = src.BayerPattern;
+        _calibrationScratchFrame.TimestampUtc = src.TimestampUtc;
+        _calibrationScratchFrame.QualityScore = src.QualityScore;
+        _calibrationScratchFrame.DetectedCentroidX = src.DetectedCentroidX;
+        _calibrationScratchFrame.DetectedCentroidY = src.DetectedCentroidY;
+
+        Array.Copy(src.Data, _calibrationScratchFrame.Data, len);
+        return _calibrationScratchFrame;
+    }
+
+    private static LiveSeeingSettings BuildSeeingSettings(LiveStackingOptions options) => new()
+    {
+        Enabled = options.SeeingMonitorEnabled,
+        AutoThreshold = options.SeeingAutoThreshold,
+        ManualThreshold = options.SeeingManualThreshold,
+        PercentThreshold = options.SeeingPercentThreshold
+    };
 
     private static unsafe AstroFrame CollapseMonoToSingleChannel(AstroFrame rgbMono)
     {
@@ -873,7 +1404,23 @@ public sealed class LiveStackingEngine : IDisposable
 
     public void Dispose()
     {
-        _waveletEngine.Dispose();
+        lock (_processLock)
+        {
+            lock (_sync)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                _calibrationScratchFrame = null;
+            }
+
+            _waveletEngine.Dispose();
+            _calibrationProcessor.Dispose();
+            _enhancementProcessor.Dispose();
+        }
     }
 
     /// <summary>
@@ -887,8 +1434,22 @@ public sealed class LiveStackingEngine : IDisposable
         int recordedSerFrames,
         int maxBufferCapacity,
         int droppedFrames = 0,
-        LocalVideoPlaybackState? localVideoState = null)
+        LocalVideoPlaybackState? localVideoState = null,
+        bool? isStackingPaused = null,
+        bool isSerPausedBySeeing = false,
+        int serSequenceIndex = 0,
+        int serSequenceTotal = 0,
+        long serFramesRecorded = 0,
+        double serElapsedSeconds = 0.0)
     {
+        LiveHistogramData? histogram = GetLatestHistogramSnapshot();
+        LiveCalibrationMode calibrationMode = _calibrationProcessor.ActiveCaptureMode;
+        int calibrationCaptured = _calibrationProcessor.CapturedCalibrationCount;
+        int calibrationTarget = _calibrationProcessor.TargetCalibrationCount;
+        bool hasMasterDark = _calibrationProcessor.MasterDark is not null;
+        bool hasMasterFlat = _calibrationProcessor.MasterFlat is not null;
+        bool isCapturingCalibration = calibrationMode != LiveCalibrationMode.None;
+
         lock (_sync)
         {
             return new LiveStackingTelemetry(
@@ -911,7 +1472,23 @@ public sealed class LiveStackingEngine : IDisposable
                 ActiveAlignmentMode: _activeAlignmentMode,
                 LastRejectReason: _lastRejectReason,
                 DroppedFrames: droppedFrames,
-                LocalVideoState: localVideoState);
+                LocalVideoState: localVideoState,
+                Histogram: histogram,
+                FocusSnapshot: _latestFocusSnapshot,
+                SeeingSnapshot: _latestSeeingSnapshot,
+                AdcMeasurement: _latestAdcMeasurement,
+                IsStackingPaused: isStackingPaused ?? _isStackingPaused,
+                IsCapturingCalibration: isCapturingCalibration,
+                CalibrationCaptureMode: calibrationMode,
+                CalibrationCapturedFrames: calibrationCaptured,
+                CalibrationTargetFrames: calibrationTarget,
+                HasMasterDark: hasMasterDark,
+                HasMasterFlat: hasMasterFlat,
+                IsSerPausedBySeeing: isSerPausedBySeeing,
+                SerSequenceIndex: serSequenceIndex,
+                SerSequenceTotal: serSequenceTotal,
+                SerFramesRecorded: serFramesRecorded,
+                SerElapsedSeconds: serElapsedSeconds);
         }
     }
 
@@ -926,8 +1503,11 @@ public sealed class LiveStackingEngine : IDisposable
         _stackVersion++;
         _rollingBuffer.Clear();
         _referenceFrame = null;
+        _planetReferenceFrame = null;
+        _latestAlignedLiveFrame = null;
         _lastValidCenterX = -1;
         _lastValidCenterY = -1;
+        _lockedRoiSide = 0;
     }
 
     private void PurgeExcessCapacity(int maxCap)

@@ -9,6 +9,48 @@ namespace CassiniFlow.Domain.Services;
 /// </summary>
 public static unsafe class AtmosphericDispersionCorrector
 {
+    /// <summary>
+    /// Mesure vectorielle de la dispersion chromatique atmosphérique entre les canaux R/G et B/G pour l'indicateur visuel ADC.
+    /// </summary>
+    public readonly record struct AdcAlignmentMeasurement(
+        double DxR,
+        double DyR,
+        double DxB,
+        double DyB,
+        double AngleDeg,
+        double MagnitudePx,
+        bool IsAligned);
+
+    /// <summary>
+    /// Mesure la dispersion chromatique actuelle sur une trame RVB sans modifier ses pixels.
+    /// </summary>
+    public static AdcAlignmentMeasurement MeasureAlignment(AstroFrame frame, double alignedTolerancePx = 0.35)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        if (frame.Channels != 3 || frame.Width < 32 || frame.Height < 32
+            || frame.Data.Length < (long)frame.Width * frame.Height * 3)
+        {
+            return new AdcAlignmentMeasurement(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true);
+        }
+
+        var (dxR, dyR) = EstimateChannelShiftByGradient(frame.Data, frame.Width, frame.Height, srcChannel: 0, refChannel: 1);
+        var (dxB, dyB) = EstimateChannelShiftByGradient(frame.Data, frame.Width, frame.Height, srcChannel: 2, refChannel: 1);
+
+        double magR = Math.Sqrt(dxR * dxR + dyR * dyR);
+        double magB = Math.Sqrt(dxB * dxB + dyB * dyB);
+        double magnitudePx = Math.Max(magR, magB);
+
+        double vx = dxR - dxB;
+        double vy = dyR - dyB;
+        double angleDeg = (Math.Abs(vx) < 1e-6 && Math.Abs(vy) < 1e-6)
+            ? 0.0
+            : Math.Atan2(vy, vx) * (180.0 / Math.PI);
+
+        bool isAligned = magnitudePx <= alignedTolerancePx;
+        return new AdcAlignmentMeasurement(dxR, dyR, dxB, dyB, angleDeg, magnitudePx, isAligned);
+    }
+
     public static AstroFrame AlignChannels(AstroFrame frame)
     {
         if (frame.Channels != 3 || frame.Width < 32 || frame.Height < 32)
@@ -56,7 +98,8 @@ public static unsafe class AtmosphericDispersionCorrector
         if (x1 - x0 < 16 || y1 - y0 < 16) return (0, 0);
 
         const int searchR = 4;
-        double[,] scores = new double[searchR * 2 + 1, searchR * 2 + 1];
+        const int stride = searchR * 2 + 1;
+        Span<double> scores = stackalloc double[stride * stride];
         double bestScore = double.MaxValue;
         int bestDx = 0, bestDy = 0;
 
@@ -110,7 +153,7 @@ public static unsafe class AtmosphericDispersionCorrector
                     }
 
                     double avg = count > 16 ? sad / count : double.MaxValue;
-                    scores[dy + searchR, dx + searchR] = avg;
+                    scores[(dy + searchR) * stride + (dx + searchR)] = avg;
                     if (avg < bestScore)
                     {
                         bestScore = avg;
@@ -131,17 +174,17 @@ public static unsafe class AtmosphericDispersionCorrector
 
         if (ix > 0 && ix < searchR * 2)
         {
-            double l = scores[iy, ix - 1];
-            double c = scores[iy, ix];
-            double r = scores[iy, ix + 1];
+            double l = scores[iy * stride + (ix - 1)];
+            double c = scores[iy * stride + ix];
+            double r = scores[iy * stride + (ix + 1)];
             double denom = 2.0 * (l - 2.0 * c + r);
             if (Math.Abs(denom) > 1e-6) subDx += Math.Clamp((l - r) / denom, -0.5, 0.5);
         }
         if (iy > 0 && iy < searchR * 2)
         {
-            double u = scores[iy - 1, ix];
-            double c = scores[iy, ix];
-            double d = scores[iy + 1, ix];
+            double u = scores[(iy - 1) * stride + ix];
+            double c = scores[iy * stride + ix];
+            double d = scores[(iy + 1) * stride + ix];
             double denom = 2.0 * (u - 2.0 * c + d);
             if (Math.Abs(denom) > 1e-6) subDy += Math.Clamp((u - d) / denom, -0.5, 0.5);
         }

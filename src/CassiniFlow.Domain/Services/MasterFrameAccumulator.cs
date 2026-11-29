@@ -14,6 +14,8 @@ public sealed class MasterFrameAccumulator
     private int _height;
     private int _channels;
     private int _bitDepth = 8;
+    private bool _isBayerRaw;
+    private BayerPattern _bayerPattern = BayerPattern.Rggb;
     private readonly AstroFrame? _darkSubtractor;
 
     public int Count => _count;
@@ -23,16 +25,51 @@ public sealed class MasterFrameAccumulator
         _darkSubtractor = darkSubtractor;
     }
 
+    /// <summary>
+    /// Réinitialise l'accumulateur pour une nouvelle série de calibration en conservant le buffer interne si compatible.
+    /// </summary>
+    public void Reset()
+    {
+        _count = 0;
+        _width = 0;
+        _height = 0;
+        _channels = 0;
+        _bitDepth = 8;
+        _isBayerRaw = false;
+        _bayerPattern = BayerPattern.Rggb;
+        if (_sum is not null)
+        {
+            Array.Clear(_sum, 0, _sum.Length);
+        }
+    }
+
     public unsafe void AddFrame(AstroFrame frame)
     {
+        ArgumentNullException.ThrowIfNull(frame);
+
         int len = frame.Data.Length;
-        if (_sum == null)
+        if (len <= 0 || frame.Width <= 0 || frame.Height <= 0 || frame.Channels <= 0)
+        {
+            return;
+        }
+
+        if (_count == 0)
         {
             _width = frame.Width;
             _height = frame.Height;
             _channels = frame.Channels;
             _bitDepth = frame.OriginalBitDepth;
-            _sum = new long[len];
+            _isBayerRaw = frame.IsBayerRaw;
+            _bayerPattern = frame.BayerPattern;
+
+            if (_sum is null || _sum.Length != len)
+            {
+                _sum = new long[len];
+            }
+            else
+            {
+                Array.Clear(_sum, 0, len);
+            }
         }
         else if (frame.Width != _width || frame.Height != _height || frame.Channels != _channels)
         {
@@ -42,7 +79,11 @@ public sealed class MasterFrameAccumulator
         fixed (ushort* pFrame = frame.Data)
         fixed (long* pSum = _sum)
         {
-            if (_darkSubtractor != null && _darkSubtractor.Data.Length == len)
+            if (_darkSubtractor is not null
+                && _darkSubtractor.Width == frame.Width
+                && _darkSubtractor.Height == frame.Height
+                && _darkSubtractor.Channels == frame.Channels
+                && _darkSubtractor.Data.Length == len)
             {
                 fixed (ushort* pDark = _darkSubtractor.Data)
                 {
@@ -68,7 +109,11 @@ public sealed class MasterFrameAccumulator
     {
         if (_count == 0 || _sum == null) return null;
 
-        var master = new AstroFrame(_width, _height, _channels, _bitDepth);
+        var master = new AstroFrame(_width, _height, _channels, _bitDepth)
+        {
+            IsBayerRaw = _isBayerRaw,
+            BayerPattern = _bayerPattern
+        };
         int len = _sum.Length;
         double invCount = 1.0 / _count;
 
