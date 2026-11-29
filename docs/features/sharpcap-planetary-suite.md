@@ -2,7 +2,7 @@
 
 > **Document de Feuille de Route & Suivi d'Implémentation**  
 > **Branche cible** : `feat/issue-83-live-stacking`  
-> **Statut global** : En cours — **Lots 1, 2 & 3 Terminés** ✅ *(prochaine étape : Lot 4)*  
+> **Statut global** : **Suite Planétaire Complète — Lots 1, 2, 3 & 4 Terminés** ✅  
 > **Socle technique** : .NET 10 (`net10.0`) / C# 14 / Avalonia UI `12.1.5` / Architecture Hexagonale & DDD
 
 ---
@@ -22,7 +22,7 @@ Cette feuille de route structure l'évolution de CassiniFlow vers une **suite co
 | **Lot 1** | **Cœur Planétaire & Live Stacking** | Analyse Live (Histogramme RGB, Auto-Stretch, Auto-WB, Over-Exposed, Pause), Focus Assistant (5 stratégies), Seeing Monitor (auto-seuil & déclencheur), Indicateur visuel ADC, Calibration Live (Dark/Flat/Hot-Cold/Banding), Améliorations non-destructives (Bilatéral, Déconvolution RL/Wiener, H-Alpha), Capture SER avancée (limites, séquences, WinJUPOS, `.CameraSettings.txt`, `EmergencySave`), UI Avalonia NightVision-safe & FR/EN, Tests xUnit & `Saturn.ser` | **Terminé ✅** | **P0** |
 | **Lot 2** | **Viewer, Cadrage & Display FX** | ROI souris + Auto-ROI Tracking, Pixel Readout temps réel, Réticules & Collimation, Display FX (canaux, Négatif, Flip H/V, Rotation, Ghosted Image), Drift Graph | **Terminé ✅** | P1 |
 | **Lot 3** | **Caméras & Profils** | ASCOM Alpaca Camera REST cross-platform, SDKs natifs optionnels (Player One, QHY, ToupTek, SVBony), gestion thermique TEC, Profils de capture, reconnexion USB automatique, simulateurs complets & option simulateurs dans Paramètres (désactivée par défaut) | **Terminé ✅** | P1 |
-| **Lot 4** | **Matériel & Automatisation Planétaire** | ASCOM Alpaca + ZWO EFW (Monture, Focuser, Roue à filtres) + simulateurs complets, Feature Tracking, Autofocus courbe en V, Séquenceur Planétaire, Mosaïque Lunaire/Solaire | **Planifié (Ultérieur)** | P2 |
+| **Lot 4** | **Matériel & Automatisation Planétaire** | ASCOM Alpaca + ZWO EFW (Monture, Focuser, Roue à filtres) + simulateurs complets, Feature Tracking, Autofocus courbe en V, Séquenceur Planétaire, Mosaïque Lunaire/Solaire | **Terminé ✅** | P2 |
 
 ---
 

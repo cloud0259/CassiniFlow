@@ -409,6 +409,43 @@
                                 FontSize="12" Padding="8,6"/>
                     </StackPanel>
                 </Border>
+
+                <!-- SÉQUENCEUR PLANÉTAIRE L-R-G-B -->
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{loc:Tr LiveStacking.PlanetarySequenceTitle}" Classes="grouptitle"/>
+                        <TextBox Text="{Binding LiveSequenceSpecText}" PlaceholderText="{loc:Tr LiveStacking.SequenceFiltersWatermark}" FontSize="12"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Button Grid.Column="0" Content="{loc:Tr LiveStacking.SequenceStart}" Command="{Binding StartPlanetarySequenceCommand}" IsEnabled="{Binding IsLiveStackingActive}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12" Padding="8,5"/>
+                            <Button Grid.Column="1" Content="{loc:Tr LiveStacking.SequenceStop}" Command="{Binding StopPlanetarySequenceCommand}" IsVisible="{Binding IsLiveSequenceRunning}" Margin="6,0,0,0" Padding="8,5" FontSize="12"/>
+                        </Grid>
+                        <TextBlock Text="{Binding LiveSequenceStatusText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppBadgeAccent}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- PLANIFICATEUR MOSAÏQUE LUNAIRE/SOLAIRE -->
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{loc:Tr LiveStacking.MosaicPlannerTitle}" Classes="grouptitle"/>
+                        <Grid ColumnDefinitions="*,90">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.MosaicColumns}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveMosaicColumns}" Minimum="1" Maximum="10" Increment="1" FormatString="0"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,90">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.MosaicRows}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveMosaicRows}" Minimum="1" Maximum="10" Increment="1" FormatString="0"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,90">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.MosaicOverlap}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveMosaicOverlapPercent}" Minimum="0" Maximum="60" Increment="5" FormatString="0"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,*">
+                            <Button Grid.Column="0" Content="{loc:Tr LiveStacking.MosaicBuildGrid}" Command="{Binding BuildMosaicGridCommand}" Margin="0,0,3,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="11" Padding="6,5"/>
+                            <Button Grid.Column="1" Content="{loc:Tr LiveStacking.MosaicSlewNext}" Command="{Binding SlewNextMosaicPanelCommand}" IsEnabled="{Binding IsLiveMountConnected}" Margin="3,0,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="11" Padding="6,5"/>
+                        </Grid>
+                        <TextBlock Text="{Binding LiveMosaicStatusText}" FontSize="11" Foreground="{DynamicResource AppBadgeAccent}"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
     </Grid>

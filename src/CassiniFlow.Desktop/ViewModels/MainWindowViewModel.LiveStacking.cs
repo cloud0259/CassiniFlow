@@ -15,6 +15,7 @@ public partial class MainWindowViewModel
 {
     private ILiveStackingUseCase? _liveStackingUseCase;
     private ILiveCaptureProfileStore? _liveProfileStore;
+    private IObservatoryAutomationUseCase? _observatoryAutomation;
     private bool _initializingLiveSettings;
     private LiveDisplayOutput? _pendingLiveRender;
     private int _liveRenderScheduled;
@@ -361,18 +362,19 @@ public partial class MainWindowViewModel
     [ObservableProperty] private bool _isLiveSectionAdvancedEnhancementExpanded = false;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLiveLeftCameraTab), nameof(IsLiveLeftCalibrationTab))]
+    [NotifyPropertyChangedFor(nameof(IsLiveLeftCameraTab), nameof(IsLiveLeftCalibrationTab), nameof(IsLiveLeftHardwareTab))]
     private int _liveLeftTabIndex;
 
     public bool IsLiveLeftCameraTab => LiveLeftTabIndex == 0;
     public bool IsLiveLeftCalibrationTab => LiveLeftTabIndex == 1;
+    public bool IsLiveLeftHardwareTab => LiveLeftTabIndex == 2;
 
     [RelayCommand]
     public void SetLiveLeftTab(string index)
     {
         if (int.TryParse(index, out int idx))
         {
-            LiveLeftTabIndex = Math.Clamp(idx, 0, 1);
+            LiveLeftTabIndex = Math.Clamp(idx, 0, 2);
         }
     }
 
@@ -910,10 +912,14 @@ public partial class MainWindowViewModel
         _liveStackingUseCase?.ThermalControl?.SetDewHeaterPercent(value);
     }
 
-    internal void InitializeLiveStacking(ILiveStackingUseCase? liveStackingUseCase, ILiveCaptureProfileStore? profileStore = null)
+    internal void InitializeLiveStacking(
+        ILiveStackingUseCase? liveStackingUseCase,
+        ILiveCaptureProfileStore? profileStore = null,
+        IObservatoryAutomationUseCase? observatoryAutomation = null)
     {
         _liveStackingUseCase = liveStackingUseCase;
         _liveProfileStore = profileStore ?? new JsonLiveCaptureProfileStore();
+        _observatoryAutomation = observatoryAutomation;
 
         _initializingLiveSettings = true;
         try
@@ -1571,6 +1577,11 @@ public partial class MainWindowViewModel
                 LiveFocusPeakText = Loc.Format("LiveStacking.FocusPeak", focus.PeakScore);
             }
 
+            if (LiveFeatureTrackingEnabled && IsLiveMountConnected && _observatoryAutomation is not null)
+            {
+                DispatchFeatureTrackingShift(tel.CurrentShiftX, tel.CurrentShiftY);
+            }
+
             if (tel.SeeingSnapshot is { } seeing)
             {
                 LiveSeeingHistory = seeing.History;
@@ -1684,6 +1695,12 @@ public partial class MainWindowViewModel
         _serRecordingCts?.Cancel();
         _serRecordingCts?.Dispose();
         _serRecordingCts = null;
+        _sequenceCts?.Cancel();
+        _sequenceCts?.Dispose();
+        _sequenceCts = null;
+        _autofocusCts?.Cancel();
+        _autofocusCts?.Dispose();
+        _autofocusCts = null;
         if (_liveStackingUseCase is not null)
         {
             _liveStackingUseCase.DisplayUpdated -= OnLiveDisplayUpdated;
@@ -1697,5 +1714,356 @@ public partial class MainWindowViewModel
         IsLiveStackingActive = false;
         IsLiveRecordingSer = false;
         IsLiveCameraConnected = false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Lot 4 : Matériel d'observatoire (Monture, Focuser, Roue à filtres) & Automatisation
+    // -----------------------------------------------------------------------
+
+    private CancellationTokenSource? _sequenceCts;
+    private CancellationTokenSource? _autofocusCts;
+    private int _featureTrackingInFlight;
+
+    public ObservableCollection<MountDescriptor> AvailableMounts { get; } = new();
+    public ObservableCollection<FocuserDescriptor> AvailableFocusers { get; } = new();
+    public ObservableCollection<FilterWheelDescriptor> AvailableFilterWheels { get; } = new();
+    public ObservableCollection<string> AvailableFilterNames { get; } = new();
+    public ObservableCollection<MosaicPanel> MosaicPanels { get; } = new();
+
+    [ObservableProperty] private MountDescriptor? _selectedMount;
+    [ObservableProperty] private bool _isLiveMountConnected;
+    [ObservableProperty] private string _liveMountStatusText = string.Empty;
+
+    [ObservableProperty] private bool _liveFeatureTrackingEnabled;
+    [ObservableProperty] private double _liveFeatureTrackingDeadbandPx = 1.5;
+    [ObservableProperty] private double _liveFeatureTrackingAggressiveness = 0.7;
+    [ObservableProperty] private string _liveFeatureTrackingStatusText = string.Empty;
+
+    [ObservableProperty] private FocuserDescriptor? _selectedFocuser;
+    [ObservableProperty] private bool _isLiveFocuserConnected;
+    [ObservableProperty] private int _liveFocuserPosition = 12500;
+    [ObservableProperty] private int _liveFocuserTargetPosition = 12500;
+    [ObservableProperty] private int _liveAutofocusStepRange = 300;
+    [ObservableProperty] private bool _isLiveAutofocusRunning;
+    [ObservableProperty] private string _liveAutofocusStatusText = string.Empty;
+
+    [ObservableProperty] private FilterWheelDescriptor? _selectedFilterWheel;
+    [ObservableProperty] private bool _isLiveFilterWheelConnected;
+    [ObservableProperty] private int _selectedFilterSlotIndex;
+    [ObservableProperty] private string _liveFilterWheelStatusText = string.Empty;
+
+    [ObservableProperty] private string _liveSequenceSpecText = "L:30, R:30, G:30, B:30";
+    [ObservableProperty] private bool _isLiveSequenceRunning;
+    [ObservableProperty] private string _liveSequenceStatusText = string.Empty;
+
+    [ObservableProperty] private int _liveMosaicColumns = 2;
+    [ObservableProperty] private int _liveMosaicRows = 2;
+    [ObservableProperty] private double _liveMosaicOverlapPercent = 20.0;
+    [ObservableProperty] private int _liveMosaicCurrentIndex;
+    [ObservableProperty] private string _liveMosaicStatusText = string.Empty;
+
+    private void DispatchFeatureTrackingShift(double shiftX, double shiftY)
+    {
+        if (_observatoryAutomation is null || Interlocked.Exchange(ref _featureTrackingInFlight, 1) == 1)
+        {
+            return;
+        }
+
+        var cfg = new FeatureTrackingConfig(
+            IsEnabled: true,
+            DeadbandPixels: LiveFeatureTrackingDeadbandPx,
+            Aggressiveness: LiveFeatureTrackingAggressiveness);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                FeatureTrackingPulse? pulse = await _observatoryAutomation
+                    .ProcessFeatureTrackingShiftAsync(shiftX, shiftY, cfg)
+                    .ConfigureAwait(false);
+                if (pulse is not null)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        LiveFeatureTrackingStatusText =
+                            $"Δ({pulse.ShiftX:F1},{pulse.ShiftY:F1}) → RA:{pulse.RaDurationMs}ms Dec:{pulse.DecDurationMs}ms";
+                    });
+                }
+            }
+            catch
+            {
+                // Ignore transient mount communication errors during live tracking
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _featureTrackingInFlight, 0);
+            }
+        });
+    }
+
+    [RelayCommand]
+    public async Task RefreshHardwareAsync()
+    {
+        if (_observatoryAutomation is null) return;
+
+        bool includeSim = ShowSimulatedCameras;
+        var mounts = await _observatoryAutomation.DiscoverMountsAsync(includeSim).ConfigureAwait(false);
+        var focusers = await _observatoryAutomation.DiscoverFocusersAsync(includeSim).ConfigureAwait(false);
+        var wheels = await _observatoryAutomation.DiscoverFilterWheelsAsync(includeSim).ConfigureAwait(false);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            AvailableMounts.Clear();
+            foreach (var m in mounts) AvailableMounts.Add(m);
+            SelectedMount ??= AvailableMounts.FirstOrDefault();
+
+            AvailableFocusers.Clear();
+            foreach (var f in focusers) AvailableFocusers.Add(f);
+            SelectedFocuser ??= AvailableFocusers.FirstOrDefault();
+
+            AvailableFilterWheels.Clear();
+            foreach (var w in wheels) AvailableFilterWheels.Add(w);
+            SelectedFilterWheel ??= AvailableFilterWheels.FirstOrDefault();
+        });
+    }
+
+    [RelayCommand]
+    public async Task ToggleMountConnectionAsync()
+    {
+        if (_observatoryAutomation is null) return;
+        if (IsLiveMountConnected)
+        {
+            await _observatoryAutomation.DisconnectMountAsync().ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsLiveMountConnected = false;
+                LiveMountStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+            });
+            return;
+        }
+
+        if (SelectedMount is null) return;
+        MountStatus status = await _observatoryAutomation.ConnectMountAsync(SelectedMount.Id).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsLiveMountConnected = status.IsConnected;
+            LiveMountStatusText = status.IsConnected
+                ? $"RA {status.RightAscensionHours:F2}h • Dec {status.DeclinationDegrees:F2}°"
+                : Loc.Get("LiveStacking.HardwareNotConnected");
+        });
+    }
+
+    [RelayCommand]
+    public async Task ToggleFocuserConnectionAsync()
+    {
+        if (_observatoryAutomation is null) return;
+        if (IsLiveFocuserConnected)
+        {
+            await _observatoryAutomation.DisconnectFocuserAsync().ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() => IsLiveFocuserConnected = false);
+            return;
+        }
+
+        if (SelectedFocuser is null) return;
+        FocuserStatus status = await _observatoryAutomation.ConnectFocuserAsync(SelectedFocuser.Id).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsLiveFocuserConnected = status.IsConnected;
+            LiveFocuserPosition = status.Position;
+            LiveFocuserTargetPosition = status.Position;
+        });
+    }
+
+    [RelayCommand]
+    public async Task MoveFocuserAsync()
+    {
+        if (_observatoryAutomation is null || !IsLiveFocuserConnected) return;
+        FocuserStatus status = await _observatoryAutomation.MoveFocuserToAsync(LiveFocuserTargetPosition).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() => LiveFocuserPosition = status.Position);
+    }
+
+    [RelayCommand]
+    public async Task RunAutofocusVCurveAsync()
+    {
+        if (_observatoryAutomation is null || !IsLiveFocuserConnected || IsLiveAutofocusRunning) return;
+
+        _autofocusCts?.Cancel();
+        _autofocusCts?.Dispose();
+        _autofocusCts = new CancellationTokenSource();
+
+        IsLiveAutofocusRunning = true;
+        try
+        {
+            var cfg = new AutofocusConfig(StepRange: LiveAutofocusStepRange, StepCount: 7, SettleMs: 120, SamplesPerStep: 1);
+            AutofocusResult result = await _observatoryAutomation.RunAutofocusVCurveAsync(
+                cfg,
+                _ => Task.FromResult(LiveFocusScore),
+                new Progress<AutofocusSample>(s => Dispatcher.UIThread.Post(() =>
+                {
+                    LiveFocuserPosition = s.Position;
+                    LiveAutofocusStatusText = $"Step {s.Position}: {s.FocusScore:F1}";
+                })),
+                _autofocusCts.Token).ConfigureAwait(false);
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                LiveFocuserPosition = result.BestPosition;
+                LiveFocuserTargetPosition = result.BestPosition;
+                LiveAutofocusStatusText = result.Message;
+            });
+        }
+        finally
+        {
+            Dispatcher.UIThread.Post(() => IsLiveAutofocusRunning = false);
+        }
+    }
+
+    [RelayCommand]
+    public async Task ToggleFilterWheelConnectionAsync()
+    {
+        if (_observatoryAutomation is null) return;
+        if (IsLiveFilterWheelConnected)
+        {
+            await _observatoryAutomation.DisconnectFilterWheelAsync().ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsLiveFilterWheelConnected = false;
+                LiveFilterWheelStatusText = Loc.Get("LiveStacking.HardwareNotConnected");
+            });
+            return;
+        }
+
+        if (SelectedFilterWheel is null) return;
+        FilterWheelStatus status = await _observatoryAutomation.ConnectFilterWheelAsync(SelectedFilterWheel.Id).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsLiveFilterWheelConnected = status.IsConnected;
+            AvailableFilterNames.Clear();
+            foreach (string name in status.FilterNames) AvailableFilterNames.Add(name);
+            SelectedFilterSlotIndex = status.CurrentSlot;
+            LiveFilterWheelStatusText = status.CurrentFilterName;
+        });
+    }
+
+    partial void OnSelectedFilterSlotIndexChanged(int value)
+    {
+        if (_observatoryAutomation is null || !IsLiveFilterWheelConnected || value < 0) return;
+        _ = Task.Run(async () =>
+        {
+            FilterWheelStatus status = await _observatoryAutomation.SelectFilterSlotAsync(value).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() => LiveFilterWheelStatusText = status.CurrentFilterName);
+        });
+    }
+
+    [RelayCommand]
+    public async Task StartPlanetarySequenceAsync()
+    {
+        if (_observatoryAutomation is null || IsLiveSequenceRunning) return;
+
+        var steps = ParsePlanetarySequenceSpec(LiveSequenceSpecText, AvailableFilterNames);
+        if (steps.Count == 0) return;
+
+        _sequenceCts?.Cancel();
+        _sequenceCts?.Dispose();
+        _sequenceCts = new CancellationTokenSource();
+        IsLiveSequenceRunning = true;
+
+        try
+        {
+            var baseOpts = new SerCaptureOptions
+            {
+                LimitMode = SerCaptureLimitMode.TimeLimited,
+                MaxFrames = LiveSerMaxFrames,
+                DurationSeconds = LiveSerDurationSeconds,
+                SequenceCount = 1,
+                InterCapturePauseSeconds = LiveSerSequencePauseSeconds,
+                UseWinJuposNaming = LiveSerUseWinJuposNaming,
+                WinJuposTargetName = LiveSerWinJuposTarget,
+                WriteCameraSettingsSidecar = LiveSerWriteSidecar,
+                OutputDirectory = string.IsNullOrWhiteSpace(LiveOutputDirectory) ? Path.GetTempPath() : LiveOutputDirectory,
+                FilePrefix = string.IsNullOrWhiteSpace(LiveFilePrefix) ? "CassiniSeq" : LiveFilePrefix
+            };
+
+            await _observatoryAutomation.RunPlanetarySequenceAsync(
+                steps,
+                baseOpts,
+                new Progress<PlanetarySequenceProgress>(p => Dispatcher.UIThread.Post(() =>
+                {
+                    LiveSequenceStatusText = p.StatusMessage;
+                })),
+                _sequenceCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Dispatcher.UIThread.Post(() => LiveSequenceStatusText = "Sequence cancelled.");
+        }
+        finally
+        {
+            Dispatcher.UIThread.Post(() => IsLiveSequenceRunning = false);
+        }
+    }
+
+    [RelayCommand]
+    public void StopPlanetarySequence()
+    {
+        _sequenceCts?.Cancel();
+    }
+
+    [RelayCommand]
+    public void BuildMosaicGrid()
+    {
+        if (_observatoryAutomation is null) return;
+        var cfg = new MosaicGridConfig(
+            CenterRaHours: 12.5,
+            CenterDecDegrees: 15.0,
+            Columns: LiveMosaicColumns,
+            Rows: LiveMosaicRows,
+            OverlapPercent: LiveMosaicOverlapPercent);
+        IReadOnlyList<MosaicPanel> grid = _observatoryAutomation.BuildMosaicGrid(cfg);
+        MosaicPanels.Clear();
+        foreach (MosaicPanel p in grid) MosaicPanels.Add(p);
+        LiveMosaicCurrentIndex = 0;
+        LiveMosaicStatusText = $"{grid.Count} panels ({LiveMosaicColumns}×{LiveMosaicRows})";
+    }
+
+    [RelayCommand]
+    public async Task SlewNextMosaicPanelAsync()
+    {
+        if (_observatoryAutomation is null || MosaicPanels.Count == 0) return;
+        if (LiveMosaicCurrentIndex >= MosaicPanels.Count) LiveMosaicCurrentIndex = 0;
+
+        MosaicPanel panel = MosaicPanels[LiveMosaicCurrentIndex];
+        await _observatoryAutomation.SlewToMosaicPanelAsync(panel).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            LiveMosaicStatusText = $"Panel {panel.Index + 1}/{MosaicPanels.Count} (R{panel.Row + 1}C{panel.Column + 1})";
+            LiveMosaicCurrentIndex++;
+        });
+    }
+
+    private static IReadOnlyList<PlanetarySequenceStep> ParsePlanetarySequenceSpec(string spec, IReadOnlyList<string> wheelFilters)
+    {
+        var steps = new List<PlanetarySequenceStep>();
+        if (string.IsNullOrWhiteSpace(spec)) return steps;
+
+        foreach (string token in spec.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] parts = token.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string filterName = parts[0];
+            int durationSec = parts.Length > 1 && int.TryParse(parts[1], out int parsed) ? Math.Clamp(parsed, 1, 3600) : 30;
+            int slot = 0;
+            for (int i = 0; i < wheelFilters.Count; i++)
+            {
+                if (string.Equals(wheelFilters[i], filterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    slot = i;
+                    break;
+                }
+            }
+
+            steps.Add(new PlanetarySequenceStep(slot, filterName, durationSec));
+        }
+
+        return steps;
     }
 }

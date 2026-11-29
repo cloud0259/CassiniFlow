@@ -146,6 +146,35 @@ public partial class App : Avalonia.Application
         services.AddSingleton<ICameraDriver, CompositeCameraDriver>();
         services.AddSingleton<ILiveStackingUseCase, LiveStackingSessionUseCase>();
 
+        // Lot 4 : Matériel d'observatoire (Monture, Focuser, Roue à filtres) & Automatisation planétaire
+        services.AddSingleton<AscomAlpacaMountDriver>();
+        services.AddSingleton<SimulatedMountDriver>();
+        services.AddSingleton<IMountDriver>(sp => new CompositeMountDriver(
+        [
+            sp.GetRequiredService<AscomAlpacaMountDriver>(),
+            sp.GetRequiredService<SimulatedMountDriver>()
+        ]));
+
+        services.AddSingleton<AscomAlpacaFocuserDriver>();
+        services.AddSingleton<SimulatedFocuserDriver>();
+        services.AddSingleton<IFocuserDriver>(sp => new CompositeFocuserDriver(
+        [
+            sp.GetRequiredService<AscomAlpacaFocuserDriver>(),
+            sp.GetRequiredService<SimulatedFocuserDriver>()
+        ]));
+
+        services.AddSingleton<ZwoEfwFilterWheelDriver>();
+        services.AddSingleton<AscomAlpacaFilterWheelDriver>();
+        services.AddSingleton<SimulatedFilterWheelDriver>();
+        services.AddSingleton<IFilterWheelDriver>(sp => new CompositeFilterWheelDriver(
+        [
+            sp.GetRequiredService<ZwoEfwFilterWheelDriver>(),
+            sp.GetRequiredService<AscomAlpacaFilterWheelDriver>(),
+            sp.GetRequiredService<SimulatedFilterWheelDriver>()
+        ]));
+
+        services.AddSingleton<IObservatoryAutomationUseCase, ObservatoryAutomationUseCase>();
+
         services.AddTransient<TutorialViewModel>();
         services.AddTransient<AlignmentOptionsViewModel>();
         services.AddTransient<StackingOptionsViewModel>();
