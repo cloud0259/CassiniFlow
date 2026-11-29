@@ -343,7 +343,7 @@ public partial class MainWindowViewModel
     [ObservableProperty] private string _liveHudSeeingText = "Seeing : —";
     [ObservableProperty] private string _liveHudSensorTempText = "Capteur : —";
 
-    // Sections d'accordéon Live Stacking
+    // Sections d'accordéon Live Stacking & Navigation Studio (Gauche / Centre-Bas / Droite)
     [ObservableProperty] private bool _isLiveSection1Expanded = true;
     [ObservableProperty] private bool _isLiveSection2Expanded = false;
     [ObservableProperty] private bool _isLiveSection3Expanded = true;
@@ -352,6 +352,70 @@ public partial class MainWindowViewModel
     [ObservableProperty] private bool _isLiveSectionCalibrationExpanded = false;
     [ObservableProperty] private bool _isLiveSectionFocusSeeingExpanded = false;
     [ObservableProperty] private bool _isLiveSectionAdvancedEnhancementExpanded = false;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLiveLeftCameraTab), nameof(IsLiveLeftCalibrationTab))]
+    private int _liveLeftTabIndex;
+
+    public bool IsLiveLeftCameraTab => LiveLeftTabIndex == 0;
+    public bool IsLiveLeftCalibrationTab => LiveLeftTabIndex == 1;
+
+    [RelayCommand]
+    public void SetLiveLeftTab(string index)
+    {
+        if (int.TryParse(index, out int idx))
+        {
+            LiveLeftTabIndex = Math.Clamp(idx, 0, 1);
+        }
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLiveRightStackingTab), nameof(IsLiveRightProcessingTab), nameof(IsLiveRightCaptureTab))]
+    private int _liveRightTabIndex;
+
+    public bool IsLiveRightStackingTab => LiveRightTabIndex == 0;
+    public bool IsLiveRightProcessingTab => LiveRightTabIndex == 1;
+    public bool IsLiveRightCaptureTab => LiveRightTabIndex == 2;
+
+    [RelayCommand]
+    public void SetLiveRightTab(string index)
+    {
+        if (int.TryParse(index, out int idx))
+        {
+            LiveRightTabIndex = Math.Clamp(idx, 0, 2);
+        }
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveAnalysisDockToggleIcon))]
+    private bool _isLiveAnalysisDockExpanded = true;
+
+    public string LiveAnalysisDockToggleIcon => IsLiveAnalysisDockExpanded ? "▾" : "▴";
+
+    [RelayCommand]
+    public void ToggleLiveAnalysisDock() => IsLiveAnalysisDockExpanded = !IsLiveAnalysisDockExpanded;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLiveDockHistogramTab), nameof(IsLiveDockFocusTab), nameof(IsLiveDockSeeingTab), nameof(IsLiveDockAdcTab))]
+    private int _liveAnalysisDockTabIndex;
+
+    public bool IsLiveDockHistogramTab => LiveAnalysisDockTabIndex == 0;
+    public bool IsLiveDockFocusTab => LiveAnalysisDockTabIndex == 1;
+    public bool IsLiveDockSeeingTab => LiveAnalysisDockTabIndex == 2;
+    public bool IsLiveDockAdcTab => LiveAnalysisDockTabIndex == 3;
+
+    [RelayCommand]
+    public void SetLiveAnalysisDockTab(string index)
+    {
+        if (int.TryParse(index, out int idx))
+        {
+            LiveAnalysisDockTabIndex = Math.Clamp(idx, 0, 3);
+            if (!IsLiveAnalysisDockExpanded)
+            {
+                IsLiveAnalysisDockExpanded = true;
+            }
+        }
+    }
 
     // 7. Lot 1 : Pause Stack, Histogramme & Balance des Blancs
     [ObservableProperty]

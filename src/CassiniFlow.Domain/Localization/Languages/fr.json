@@ -698,7 +698,17 @@
     "SerWriteSidecar": "Écrire .CameraSettings.txt",
     "SerSeeingTrigger": "Déclencher via Moniteur de Seeing",
     "SerSequenceProgress": "Séquence : {0} / {1}",
-    "SerPausedBySeeing": "SER en pause (seeing)"
+    "SerPausedBySeeing": "SER en pause (seeing)",
+    "TabCamera": "Caméra",
+    "TabCalibration": "Calibration",
+    "TabStacking": "Empilement",
+    "TabProcessing": "Traitement",
+    "TabCapture": "Capture",
+    "DockHistogram": "Histogramme",
+    "DockFocus": "Focus",
+    "DockSeeing": "Seeing",
+    "DockAdc": "ADC",
+    "DockToggleTip": "Afficher / masquer le tiroir d'analyse temps réel"
   },
   "Alignment": {
     "TileSize": "Taille des tuiles :",

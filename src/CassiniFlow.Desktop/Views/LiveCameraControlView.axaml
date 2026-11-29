@@ -7,191 +7,262 @@
              x:Class="CassiniFlow.Desktop.Views.LiveCameraControlView"
              x:DataType="vm:MainWindowViewModel">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="10" Margin="6">
+    <Grid RowDefinitions="Auto,*" Margin="4">
+        <!-- BARRE D'ONGLETS GAUCHE : CAMÉRA | CALIBRATION -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource AppPanelSubtleBackground}"
+                BorderBrush="{DynamicResource AppBorderBrush}"
+                BorderThickness="1" CornerRadius="4" Padding="2" Margin="2,2,2,6">
+            <Grid ColumnDefinitions="*,*">
+                <RadioButton Grid.Column="0"
+                             Content="{loc:Tr LiveStacking.TabCamera}"
+                             IsChecked="{Binding IsLiveLeftCameraTab}"
+                             Command="{Binding SetLiveLeftTabCommand}"
+                             CommandParameter="0"
+                             GroupName="LiveLeftTabGroup"
+                             Classes="segment-button"/>
+                <RadioButton Grid.Column="1"
+                             Content="{loc:Tr LiveStacking.TabCalibration}"
+                             IsChecked="{Binding IsLiveLeftCalibrationTab}"
+                             Command="{Binding SetLiveLeftTabCommand}"
+                             CommandParameter="1"
+                             GroupName="LiveLeftTabGroup"
+                             Classes="segment-button"/>
+            </Grid>
+        </Border>
 
-            <!-- EN-TÊTE ET SÉLECTION CAMÉRA ZWO / SIMULATEUR -->
-            <Border Classes="groupbox" Padding="10,8">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="{loc:Tr LiveStacking.CameraPanelTitle}" FontWeight="Bold" FontSize="13"/>
+        <!-- ONGLET 1 : CAMÉRA, VIDÉO LOCALE & CAPTEUR -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveLeftCameraTab}">
+            <StackPanel Spacing="10" Margin="2,0,4,4">
 
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SelectCamera}" Classes="label" VerticalAlignment="Center"/>
-                        <Button Grid.Column="1"
-                                Content="{loc:Tr LiveStacking.RefreshCameras}"
-                                Command="{Binding RefreshLiveCamerasCommand}"
-                                IsEnabled="{Binding !IsLiveCameraConnected}"
-                                FontSize="11" Padding="8,2"/>
-                    </Grid>
+                <!-- SÉLECTION CAMÉRA ZWO / VIDÉO LOCALE / SIMULATEUR -->
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{loc:Tr LiveStacking.CameraPanelTitle}" FontWeight="Bold" FontSize="13"/>
 
-                    <ComboBox ItemsSource="{Binding AvailableCameras}"
-                              SelectedItem="{Binding SelectedCamera}"
-                              IsEnabled="{Binding !IsLiveCameraConnected}"
-                              HorizontalAlignment="Stretch"
-                              FontSize="12">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="models:CameraDeviceInfo">
-                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SelectCamera}" Classes="label" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1"
+                                    Content="{loc:Tr LiveStacking.RefreshCameras}"
+                                    Command="{Binding RefreshLiveCamerasCommand}"
+                                    IsEnabled="{Binding !IsLiveCameraConnected}"
+                                    FontSize="11" Padding="8,2"/>
+                        </Grid>
 
-                    <CheckBox Content="{loc:Tr LiveStacking.ShowSimulators}"
-                              IsChecked="{Binding ShowSimulatedCameras}"
-                              IsEnabled="{Binding !IsLiveCameraConnected}"
-                              FontSize="11" Margin="0,-2,0,0"/>
+                        <ComboBox ItemsSource="{Binding AvailableCameras}"
+                                  SelectedItem="{Binding SelectedCamera}"
+                                  IsEnabled="{Binding !IsLiveCameraConnected}"
+                                  HorizontalAlignment="Stretch"
+                                  FontSize="12">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:CameraDeviceInfo">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
 
-                    <Grid ColumnDefinitions="*,8,*">
-                        <Button Grid.Column="0"
-                                Content="{Binding ConnectCameraButtonText}"
-                                Command="{Binding ToggleConnectCameraCommand}"
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center"
-                                FontSize="12" Padding="8,6"/>
+                        <CheckBox Content="{loc:Tr LiveStacking.ShowSimulators}"
+                                  IsChecked="{Binding ShowSimulatedCameras}"
+                                  IsEnabled="{Binding !IsLiveCameraConnected}"
+                                  FontSize="11" Margin="0,-2,0,0"/>
 
-                        <Button Grid.Column="2"
-                                Content="{Binding StartStopLiveStackingButtonText}"
-                                Command="{Binding ToggleStartLiveStackingCommand}"
-                                IsEnabled="{Binding CanStartLiveStacking}"
-                                Background="{DynamicResource AppAccent}"
-                                Foreground="White"
-                                FontWeight="SemiBold"
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center"
-                                FontSize="12" Padding="8,6"/>
-                    </Grid>
+                        <Grid ColumnDefinitions="*,8,*">
+                            <Button Grid.Column="0"
+                                    Content="{Binding ConnectCameraButtonText}"
+                                    Command="{Binding ToggleConnectCameraCommand}"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center"
+                                    FontSize="12" Padding="8,6"/>
 
-                    <Button Content="{loc:Tr LiveStacking.ResetStack}"
-                            Command="{Binding ResetLiveStackCommand}"
-                            IsEnabled="{Binding IsLiveStackingActive}"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Center"
-                            FontSize="12" Padding="8,4"/>
-                </StackPanel>
-            </Border>
-
-            <!-- SOURCE VIDÉO LOCALE (FAÇON SHARPCAP TEST CAMERA) -->
-            <Border Classes="groupbox" Padding="10,8" IsVisible="{Binding IsSelectedCameraLocalVideo}">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="{loc:Tr LiveStacking.LocalVideoTitle}" FontWeight="Bold" FontSize="12"/>
-
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Tr LiveStacking.SelectVideoFile}" Classes="label"/>
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBox Grid.Column="0" Text="{Binding LiveVideoFileName}" IsReadOnly="True" FontSize="11"/>
-                            <Button Grid.Column="1" Content="{loc:Tr LiveStacking.BrowseFolder}" Command="{Binding BrowseLiveVideoFileCommand}" Margin="4,0,0,0" Padding="8,4" FontSize="11"/>
+                            <Button Grid.Column="2"
+                                    Content="{Binding StartStopLiveStackingButtonText}"
+                                    Command="{Binding ToggleStartLiveStackingCommand}"
+                                    IsEnabled="{Binding CanStartLiveStacking}"
+                                    Background="{DynamicResource AppAccent}"
+                                    Foreground="White"
+                                    FontWeight="SemiBold"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center"
+                                    FontSize="12" Padding="8,6"/>
                         </Grid>
                     </StackPanel>
+                </Border>
 
-                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" IsVisible="{Binding IsLiveStackingActive}">
-                        <Button Grid.Column="0" Content="|&lt;" Command="{Binding RewindLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoRewind}" Padding="7,4" FontSize="11" Margin="0,0,3,0"/>
-                        <Button Grid.Column="1" Content="&lt;" Command="{Binding StepBackLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoStepBack}" Padding="7,4" FontSize="11" Margin="0,0,3,0"/>
-                        <Button Grid.Column="2" Content="{Binding LiveVideoPauseButtonText}" Command="{Binding ToggleLiveVideoPauseCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12" Padding="6,4"/>
-                        <Button Grid.Column="3" Content="&gt;" Command="{Binding StepForwardLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoStepForward}" Padding="7,4" FontSize="11" Margin="3,0,0,0"/>
-                        <TextBlock Grid.Column="4" Text="{Binding LiveVideoProgressText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                    </Grid>
-                    <Slider Minimum="0" Maximum="{Binding LiveVideoMaxFrameIndex}" Value="{Binding LiveVideoCurrentFrame}" IsVisible="{Binding IsLiveStackingActive}"/>
+                <!-- SOURCE VIDÉO LOCALE (FAÇON SHARPCAP TEST CAMERA) -->
+                <Border Classes="groupbox" Padding="10,8" IsVisible="{Binding IsSelectedCameraLocalVideo}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{loc:Tr LiveStacking.LocalVideoTitle}" FontWeight="Bold" FontSize="12"/>
 
-                    <CheckBox Content="{loc:Tr LiveStacking.VideoLoop}" IsChecked="{Binding LiveVideoLoop}" FontSize="12"/>
-                    <CheckBox Content="{loc:Tr LiveStacking.VideoResetOnLoop}" IsChecked="{Binding LiveVideoResetStackOnLoop}" IsEnabled="{Binding LiveVideoLoop}" FontSize="11" Margin="14,0,0,0"/>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.SelectVideoFile}" Classes="label"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox Grid.Column="0" Text="{Binding LiveVideoFileName}" IsReadOnly="True" FontSize="11"/>
+                                <Button Grid.Column="1" Content="{loc:Tr LiveStacking.BrowseFolder}" Command="{Binding BrowseLiveVideoFileCommand}" Margin="4,0,0,0" Padding="8,4" FontSize="11"/>
+                            </Grid>
+                        </StackPanel>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Tr LiveStacking.VideoSpeedMode}" Classes="label"/>
-                        <ComboBox SelectedIndex="{Binding LiveVideoSpeedModeIndex}" HorizontalAlignment="Stretch" FontSize="12">
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedNative}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedCustom}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedMax}"/>
-                        </ComboBox>
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" IsVisible="{Binding IsLiveStackingActive}">
+                            <Button Grid.Column="0" Content="|&lt;" Command="{Binding RewindLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoRewind}" Padding="7,4" FontSize="11" Margin="0,0,3,0"/>
+                            <Button Grid.Column="1" Content="&lt;" Command="{Binding StepBackLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoStepBack}" Padding="7,4" FontSize="11" Margin="0,0,3,0"/>
+                            <Button Grid.Column="2" Content="{Binding LiveVideoPauseButtonText}" Command="{Binding ToggleLiveVideoPauseCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12" Padding="6,4"/>
+                            <Button Grid.Column="3" Content="&gt;" Command="{Binding StepForwardLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoStepForward}" Padding="7,4" FontSize="11" Margin="3,0,0,0"/>
+                            <TextBlock Grid.Column="4" Text="{Binding LiveVideoProgressText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        </Grid>
+                        <Slider Minimum="0" Maximum="{Binding LiveVideoMaxFrameIndex}" Value="{Binding LiveVideoCurrentFrame}" IsVisible="{Binding IsLiveStackingActive}"/>
+
+                        <CheckBox Content="{loc:Tr LiveStacking.VideoLoop}" IsChecked="{Binding LiveVideoLoop}" FontSize="12"/>
+                        <CheckBox Content="{loc:Tr LiveStacking.VideoResetOnLoop}" IsChecked="{Binding LiveVideoResetStackOnLoop}" IsEnabled="{Binding LiveVideoLoop}" FontSize="11" Margin="14,0,0,0"/>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.VideoSpeedMode}" Classes="label"/>
+                            <ComboBox SelectedIndex="{Binding LiveVideoSpeedModeIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedNative}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedCustom}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedMax}"/>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4" IsVisible="{Binding IsLiveVideoCustomFpsMode}">
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.VideoCustomFps}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveVideoCustomFps}" Minimum="1" Maximum="240" Increment="5" FormatString="0"/>
+                            </Grid>
+                            <Slider Minimum="1" Maximum="120" Value="{Binding LiveVideoCustomFps}"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.VideoBayerOverride}" Classes="label"/>
+                            <ComboBox SelectedIndex="{Binding LiveVideoBayerOverrideIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.VideoBayerAuto}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.VideoBayerMono}"/>
+                                <ComboBoxItem Content="RGGB"/>
+                                <ComboBoxItem Content="BGGR"/>
+                                <ComboBoxItem Content="GBRG"/>
+                                <ComboBoxItem Content="GRBG"/>
+                            </ComboBox>
+                        </StackPanel>
                     </StackPanel>
+                </Border>
 
-                    <StackPanel Spacing="4" IsVisible="{Binding IsLiveVideoCustomFpsMode}">
+                <!-- PARAMÈTRES D'ACQUISITION CAPTEUR CMOS -->
+                <Border Classes="groupbox" Padding="10,8" IsVisible="{Binding !IsSelectedCameraLocalVideo}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,110">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.ExposureMs}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveExposureMs}" Minimum="0.2" Maximum="2000" Increment="1.0" FormatString="0.0"/>
+                        </Grid>
+                        <Slider Minimum="0.2" Maximum="2000" Value="{Binding LiveExposureMs}"/>
+
+                        <Grid ColumnDefinitions="*,110">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.Gain}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveGain}" Minimum="0" Maximum="600" Increment="10" FormatString="0"/>
+                        </Grid>
+                        <Slider Minimum="0" Maximum="600" Value="{Binding LiveGain}"/>
+
+                        <Grid ColumnDefinitions="*,110">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.Offset}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveOffset}" Minimum="0" Maximum="255" Increment="1" FormatString="0"/>
+                        </Grid>
+
+                        <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.RoiResolution}" Classes="label"/>
+                            <ComboBox SelectedIndex="{Binding LiveSelectedRoiIndex}"
+                                      IsEnabled="{Binding !IsLiveCameraConnected}"
+                                      HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.Roi480}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.Roi640}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.Roi800}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.Roi1024}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.RoiMax}"/>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Tr LiveStacking.BitDepth}" Classes="label"/>
+                            <ComboBox SelectedIndex="{Binding LiveSelectedBitDepthIndex}"
+                                      IsEnabled="{Binding !IsLiveCameraConnected}"
+                                      HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.BitDepth8}"/>
+                                <ComboBoxItem Content="{loc:Tr LiveStacking.BitDepth16}"/>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                        <Grid ColumnDefinitions="*,100">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.WhiteBalanceR}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveWhiteBalanceR}" Minimum="1" Maximum="100" Increment="1" FormatString="0"/>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,100">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.WhiteBalanceB}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveWhiteBalanceB}" Minimum="1" Maximum="100" Increment="1" FormatString="0"/>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,100">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.UsbBandwidth}" Classes="label" VerticalAlignment="Center"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveUsbBandwidth}" Minimum="40" Maximum="100" Increment="5" FormatString="0"/>
+                        </Grid>
+
+                        <CheckBox Content="{loc:Tr LiveStacking.HighSpeedMode}" IsChecked="{Binding LiveHighSpeedMode}" FontSize="12"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ONGLET 2 : CALIBRATION LIVE (DARK / FLAT / HOT-COLD / BANDING) -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveLeftCalibrationTab}">
+            <StackPanel Spacing="10" Margin="2,0,4,4">
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{loc:Tr LiveStacking.SectionCalibration}" FontWeight="Bold" FontSize="12"/>
+
                         <Grid ColumnDefinitions="*,90">
-                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.VideoCustomFps}" Classes="label" VerticalAlignment="Center"/>
-                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveVideoCustomFps}" Minimum="1" Maximum="240" Increment="5" FormatString="0"/>
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.CalibrationFrameCount}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveCalibrationFrameCount}" Minimum="4" Maximum="256" Increment="4" FormatString="0"/>
                         </Grid>
-                        <Slider Minimum="1" Maximum="120" Value="{Binding LiveVideoCustomFps}"/>
+
+                        <WrapPanel Orientation="Horizontal">
+                            <Button Content="{loc:Tr LiveStacking.CaptureDarkFrames}" Command="{Binding CaptureLiveDarkCommand}" IsEnabled="{Binding IsLiveStackingActive}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                            <Button Content="{loc:Tr LiveStacking.CaptureFlatFrames}" Command="{Binding CaptureLiveFlatCommand}" IsEnabled="{Binding IsLiveStackingActive}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                            <Button Content="{loc:Tr LiveStacking.CancelCalibrationCapture}" Command="{Binding CancelLiveCalibrationCaptureCommand}" IsVisible="{Binding LiveIsCapturingCalibration}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                        </WrapPanel>
+
+                        <TextBlock Text="{Binding LiveCalibrationStatusText}" FontSize="11" Foreground="{DynamicResource AppBadgeAccent}"/>
+
+                        <Grid ColumnDefinitions="*,Auto">
+                            <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.EnableLiveDark}" IsChecked="{Binding LiveEnableDarkSubtraction}" IsEnabled="{Binding LiveHasMasterDark}" FontSize="12"/>
+                            <Button Grid.Column="1" Content="{loc:Tr LiveStacking.ClearMasterDark}" Command="{Binding ClearLiveMasterDarkCommand}" IsVisible="{Binding LiveHasMasterDark}" FontSize="10" Padding="6,2"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.EnableLiveFlat}" IsChecked="{Binding LiveEnableFlatDivision}" IsEnabled="{Binding LiveHasMasterFlat}" FontSize="12"/>
+                            <Button Grid.Column="1" Content="{loc:Tr LiveStacking.ClearMasterFlat}" Command="{Binding ClearLiveMasterFlatCommand}" IsVisible="{Binding LiveHasMasterFlat}" FontSize="10" Padding="6,2"/>
+                        </Grid>
                     </StackPanel>
+                </Border>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Tr LiveStacking.VideoBayerOverride}" Classes="label"/>
-                        <ComboBox SelectedIndex="{Binding LiveVideoBayerOverrideIndex}" HorizontalAlignment="Stretch" FontSize="12">
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.VideoBayerAuto}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.VideoBayerMono}"/>
-                            <ComboBoxItem Content="RGGB"/>
-                            <ComboBoxItem Content="BGGR"/>
-                            <ComboBoxItem Content="GBRG"/>
-                            <ComboBoxItem Content="GRBG"/>
-                        </ComboBox>
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="7">
+                        <CheckBox Content="{loc:Tr LiveStacking.RemoveHotPixels}" IsChecked="{Binding LiveRemoveHotPixels}" FontSize="12"/>
+                        <CheckBox Content="{loc:Tr LiveStacking.RemoveColdPixels}" IsChecked="{Binding LiveRemoveColdPixels}" FontSize="12"/>
+                        <Grid ColumnDefinitions="*,90">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.HotColdThreshold}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveHotColdThresholdPercent}" Minimum="1" Maximum="80" Increment="5" FormatString="0"/>
+                        </Grid>
+
+                        <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                        <CheckBox Content="{loc:Tr LiveStacking.HorizontalBandingSuppression}" IsChecked="{Binding LiveEnableHorizontalBanding}" FontSize="12"/>
+                        <CheckBox Content="{loc:Tr LiveStacking.VerticalBandingSuppression}" IsChecked="{Binding LiveEnableVerticalBanding}" FontSize="12"/>
+                        <Grid ColumnDefinitions="*,90">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.BandingStrength}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveBandingStrength}" Minimum="0.1" Maximum="2.0" Increment="0.1" FormatString="0.0"/>
+                        </Grid>
                     </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- PARAMÈTRES D'ACQUISITION CAPTEUR CMOS -->
-            <Border Classes="groupbox" Padding="10,8" IsVisible="{Binding !IsSelectedCameraLocalVideo}">
-                <StackPanel Spacing="8">
-                    <Grid ColumnDefinitions="*,110">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.ExposureMs}" Classes="label" VerticalAlignment="Center"/>
-                        <controls:NumberStepper Grid.Column="1" Value="{Binding LiveExposureMs}" Minimum="0.2" Maximum="2000" Increment="1.0" FormatString="0.0"/>
-                    </Grid>
-                    <Slider Minimum="0.2" Maximum="2000" Value="{Binding LiveExposureMs}"/>
-
-                    <Grid ColumnDefinitions="*,110">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.Gain}" Classes="label" VerticalAlignment="Center"/>
-                        <controls:NumberStepper Grid.Column="1" Value="{Binding LiveGain}" Minimum="0" Maximum="600" Increment="10" FormatString="0"/>
-                    </Grid>
-                    <Slider Minimum="0" Maximum="600" Value="{Binding LiveGain}"/>
-
-                    <Grid ColumnDefinitions="*,110">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.Offset}" Classes="label" VerticalAlignment="Center"/>
-                        <controls:NumberStepper Grid.Column="1" Value="{Binding LiveOffset}" Minimum="0" Maximum="255" Increment="1" FormatString="0"/>
-                    </Grid>
-
-                    <Separator Background="{DynamicResource AppBorderBrush}"/>
-
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Tr LiveStacking.RoiResolution}" Classes="label"/>
-                        <ComboBox SelectedIndex="{Binding LiveSelectedRoiIndex}"
-                                  IsEnabled="{Binding !IsLiveCameraConnected}"
-                                  HorizontalAlignment="Stretch" FontSize="12">
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.Roi480}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.Roi640}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.Roi800}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.Roi1024}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.RoiMax}"/>
-                        </ComboBox>
-                    </StackPanel>
-
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Tr LiveStacking.BitDepth}" Classes="label"/>
-                        <ComboBox SelectedIndex="{Binding LiveSelectedBitDepthIndex}"
-                                  IsEnabled="{Binding !IsLiveCameraConnected}"
-                                  HorizontalAlignment="Stretch" FontSize="12">
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.BitDepth8}"/>
-                            <ComboBoxItem Content="{loc:Tr LiveStacking.BitDepth16}"/>
-                        </ComboBox>
-                    </StackPanel>
-
-                    <Separator Background="{DynamicResource AppBorderBrush}"/>
-
-                    <Grid ColumnDefinitions="*,100">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.WhiteBalanceR}" Classes="label" VerticalAlignment="Center"/>
-                        <controls:NumberStepper Grid.Column="1" Value="{Binding LiveWhiteBalanceR}" Minimum="1" Maximum="100" Increment="1" FormatString="0"/>
-                    </Grid>
-
-                    <Grid ColumnDefinitions="*,100">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.WhiteBalanceB}" Classes="label" VerticalAlignment="Center"/>
-                        <controls:NumberStepper Grid.Column="1" Value="{Binding LiveWhiteBalanceB}" Minimum="1" Maximum="100" Increment="1" FormatString="0"/>
-                    </Grid>
-
-                    <Grid ColumnDefinitions="*,100">
-                        <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.UsbBandwidth}" Classes="label" VerticalAlignment="Center"/>
-                        <controls:NumberStepper Grid.Column="1" Value="{Binding LiveUsbBandwidth}" Minimum="40" Maximum="100" Increment="5" FormatString="0"/>
-                    </Grid>
-
-                    <CheckBox Content="{loc:Tr LiveStacking.HighSpeedMode}" IsChecked="{Binding LiveHighSpeedMode}" FontSize="12"/>
-                </StackPanel>
-            </Border>
-
-        </StackPanel>
-    </ScrollViewer>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

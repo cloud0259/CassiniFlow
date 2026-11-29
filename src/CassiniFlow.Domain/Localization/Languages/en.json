@@ -698,7 +698,17 @@
     "SerWriteSidecar": "Write .CameraSettings.txt",
     "SerSeeingTrigger": "Trigger via Seeing Monitor",
     "SerSequenceProgress": "Sequence: {0} / {1}",
-    "SerPausedBySeeing": "SER Paused (Seeing)"
+    "SerPausedBySeeing": "SER Paused (Seeing)",
+    "TabCamera": "Camera",
+    "TabCalibration": "Calibration",
+    "TabStacking": "Stacking",
+    "TabProcessing": "Processing",
+    "TabCapture": "Capture",
+    "DockHistogram": "Histogram",
+    "DockFocus": "Focus",
+    "DockSeeing": "Seeing",
+    "DockAdc": "ADC",
+    "DockToggleTip": "Show / hide real-time analysis dock"
   },
   "Alignment": {
     "TileSize": "Tile size:",

@@ -236,10 +236,11 @@
             <!-- SPLITTER CENTRE / DROITE (Fin 2px continu) -->
             <GridSplitter Grid.Column="3" Width="2" Background="{DynamicResource AppBorderBrush}" ResizeDirection="Columns" />
 
-            <!-- VOLET DROIT : PIPELINE EN CARTES ACCORDÉON -->
+            <!-- VOLET DROIT : PIPELINE EN CARTES ACCORDÉON (FICHIER) OU STUDIO ONGLETS (LIVE) -->
             <Border Grid.Column="4" MinWidth="290" MaxWidth="520" Background="{DynamicResource AppPanelBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1,0,0,0" Padding="4">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="6" Margin="2,2,4,4">
+                <Grid>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsFileWorkflowMode}">
+                        <StackPanel Spacing="6" Margin="2,2,4,4">
 
                         <!-- CARTE 1 : MODE DE TRAITEMENT & PRESETS (PIPP) -->
                         <Expander Classes="accordion-card" IsExpanded="{Binding IsSection1Expanded}" IsVisible="{Binding IsSection1Visible}">
@@ -450,10 +451,12 @@
                             </Border>
                         </Expander>
 
-                        <!-- OPTIONS DE LIVE STACKING (VISIBLES EN MODE LIVE CAMÉRA) -->
-                        <views:LiveStackingOptionsView IsVisible="{Binding IsWorkflowLiveStacking}" />
                         </StackPanel>
-                </ScrollViewer>
+                    </ScrollViewer>
+
+                    <!-- OPTIONS DE LIVE STACKING (MODE STUDIO À ONGLETS FIXES) -->
+                    <views:LiveStackingOptionsView IsVisible="{Binding IsWorkflowLiveStacking}" />
+                </Grid>
             </Border>
 
         </Grid>
