@@ -8,7 +8,7 @@ namespace CassiniFlow.Infrastructure.Adapters;
 /// <summary>
 /// Pilote caméra synthétique pur en mémoire (aucune écriture disque au démarrage).
 /// </summary>
-public sealed class SyntheticCameraDriver : ICameraProvider
+public sealed class SyntheticCameraDriver : ICameraProvider, ICameraThermalControl
 {
     public const string SimSaturnCameraId = "sim-saturn-rgb";
     public const string SimLunarCameraId = "sim-lunar-mono";
@@ -25,6 +25,12 @@ public sealed class SyntheticCameraDriver : ICameraProvider
     private double _currentExposureMs = 15.0;
     private volatile int _currentGain = 250;
     private volatile int _currentOffset = 10;
+    private bool _coolerEnabled;
+    private double _currentTempC = 21.4;
+    private double _targetTempC = -10.0;
+    private bool _fanEnabled = true;
+    private int _dewHeaterPercent;
+    private SyntheticSimulationConfig _simConfig = new();
 
     public event Action<string>? StreamFaulted;
 
@@ -56,7 +62,7 @@ public sealed class SyntheticCameraDriver : ICameraProvider
             MaxBitDepth: 16,
             PixelSizeMicrons: 3.75,
             IsUsb3: true,
-            IsCoolerCam: false,
+            IsCoolerCam: true,
             IsSimulated: true,
             IsLocalVideo: false),
         new CameraDeviceInfo(
@@ -70,7 +76,7 @@ public sealed class SyntheticCameraDriver : ICameraProvider
             MaxBitDepth: 16,
             PixelSizeMicrons: 2.90,
             IsUsb3: true,
-            IsCoolerCam: false,
+            IsCoolerCam: true,
             IsSimulated: true,
             IsLocalVideo: false)
     ];
@@ -213,7 +219,60 @@ public sealed class SyntheticCameraDriver : ICameraProvider
     }
 
     public void UpdateWhiteBalance(int wbR, int wbB) { }
-    public double GetSensorTemperatureCelsius() => 21.4;
+    public double GetSensorTemperatureCelsius()
+    {
+        lock (_stateLock)
+        {
+            StepThermalSimulationLocked();
+            return _currentTempC;
+        }
+    }
+
+    public void ConfigureSimulation(SyntheticSimulationConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        lock (_stateLock) _simConfig = config;
+    }
+
+    public CameraThermalState GetThermalState()
+    {
+        lock (_stateLock)
+        {
+            StepThermalSimulationLocked();
+            bool supported = _connectedCamera?.IsCoolerCam ?? false;
+            double delta = Math.Max(0.0, _currentTempC - _targetTempC);
+            double power = _coolerEnabled && supported ? Math.Clamp(delta * 4.5 + 15.0, 5.0, 100.0) : 0.0;
+            bool stabilized = !supported || !_coolerEnabled || Math.Abs(_currentTempC - _targetTempC) <= 0.5;
+            return new CameraThermalState(supported, _coolerEnabled, _currentTempC, _targetTempC, power, _fanEnabled, _dewHeaterPercent, stabilized);
+        }
+    }
+
+    public void SetCoolerEnabled(bool enabled)
+    {
+        lock (_stateLock) _coolerEnabled = enabled;
+    }
+
+    public void SetTargetTemperatureCelsius(double targetTempC)
+    {
+        lock (_stateLock) _targetTempC = Math.Clamp(targetTempC, -40.0, 35.0);
+    }
+
+    public void SetFanEnabled(bool enabled)
+    {
+        lock (_stateLock) _fanEnabled = enabled;
+    }
+
+    public void SetDewHeaterPercent(int percent)
+    {
+        lock (_stateLock) _dewHeaterPercent = Math.Clamp(percent, 0, 100);
+    }
+
+    private void StepThermalSimulationLocked()
+    {
+        double goal = _coolerEnabled ? _targetTempC : 21.4;
+        _currentTempC += (goal - _currentTempC) * 0.25;
+    }
+
     public int GetDroppedFramesCount() => 0;
     public void Dispose() => Disconnect();
 }

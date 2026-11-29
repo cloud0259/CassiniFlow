@@ -6,7 +6,7 @@ namespace CassiniFlow.Infrastructure.Adapters;
 /// <summary>
 /// Pilote composite agrégeant tous les <see cref="ICameraProvider"/> enregistrés (ZWO, vidéo locale, simulateurs).
 /// </summary>
-public sealed class CompositeCameraDriver : ICameraDriver, ILocalVideoPlaybackControl
+public sealed class CompositeCameraDriver : ICameraDriver, ILocalVideoPlaybackControl, ICameraThermalControl
 {
     private readonly IReadOnlyList<ICameraProvider> _providers;
     private readonly ILocalVideoPlaybackControl? _localVideoControl;
@@ -48,6 +48,7 @@ public sealed class CompositeCameraDriver : ICameraDriver, ILocalVideoPlaybackCo
         ICameraProvider[] providers =
         [
             new ZwoAsiHardwareCameraDriver(),
+            new OptionalNativeSdkCameraDriver(),
             new LocalVideoCameraDriver(mediaReaderFactory),
             new SyntheticCameraDriver()
         ];
@@ -150,6 +151,42 @@ public sealed class CompositeCameraDriver : ICameraDriver, ILocalVideoPlaybackCo
         ICameraProvider? current;
         lock (_lock) current = _activeDriver;
         return current?.GetDroppedFramesCount() ?? 0;
+    }
+
+    public CameraThermalState GetThermalState()
+    {
+        ICameraProvider? current;
+        lock (_lock) current = _activeDriver;
+        return (current as ICameraThermalControl)?.GetThermalState()
+            ?? new CameraThermalState(false, false, 20.0, 20.0, 0.0, false, 0, true);
+    }
+
+    public void SetCoolerEnabled(bool enabled)
+    {
+        ICameraProvider? current;
+        lock (_lock) current = _activeDriver;
+        (current as ICameraThermalControl)?.SetCoolerEnabled(enabled);
+    }
+
+    public void SetTargetTemperatureCelsius(double targetTempC)
+    {
+        ICameraProvider? current;
+        lock (_lock) current = _activeDriver;
+        (current as ICameraThermalControl)?.SetTargetTemperatureCelsius(targetTempC);
+    }
+
+    public void SetFanEnabled(bool enabled)
+    {
+        ICameraProvider? current;
+        lock (_lock) current = _activeDriver;
+        (current as ICameraThermalControl)?.SetFanEnabled(enabled);
+    }
+
+    public void SetDewHeaterPercent(int percent)
+    {
+        ICameraProvider? current;
+        lock (_lock) current = _activeDriver;
+        (current as ICameraThermalControl)?.SetDewHeaterPercent(percent);
     }
 
     // ILocalVideoPlaybackControl — délégué au fournisseur vidéo local

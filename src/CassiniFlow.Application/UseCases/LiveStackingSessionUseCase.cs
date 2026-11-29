@@ -76,6 +76,11 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
 
     private double _lastControlExposureMs = -1;
     private int _lastControlGain = -1;
+    private readonly int _reconnectBaseDelayMs;
+    private string? _activeCameraId;
+    private volatile bool _isReconnectingCamera;
+    private volatile int _reconnectAttempt;
+    private int _reconnectInProgress;
 
     public event Action<AstroFrame, LiveStackingTelemetry>? FrameStacked;
     public event Action<LiveDisplayOutput>? DisplayUpdated;
@@ -84,18 +89,21 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
     public event Action<LiveCalibrationProgress>? CalibrationProgressChanged;
 
     public ILocalVideoPlaybackControl? LocalVideoControl => _cameraDriver as ILocalVideoPlaybackControl;
+    public ICameraThermalControl? ThermalControl => _cameraDriver as ICameraThermalControl;
 
     public LiveStackingSessionUseCase(
         ICameraDriver cameraDriver,
         ISurfaceCorrelator surfaceCorrelator,
         ILiveSnapshotExporter snapshotExporter,
         ISerRecorderFactory serRecorderFactory,
-        ICameraSettingsSidecarWriter? sidecarWriter = null)
+        ICameraSettingsSidecarWriter? sidecarWriter = null,
+        int reconnectBaseDelayMs = 800)
     {
         _cameraDriver = cameraDriver ?? throw new ArgumentNullException(nameof(cameraDriver));
         _snapshotExporter = snapshotExporter ?? throw new ArgumentNullException(nameof(snapshotExporter));
         _serRecorderFactory = serRecorderFactory ?? throw new ArgumentNullException(nameof(serRecorderFactory));
         _sidecarWriter = sidecarWriter ?? (_serRecorderFactory as ICameraSettingsSidecarWriter);
+        _reconnectBaseDelayMs = Math.Clamp(reconnectBaseDelayMs, 10, 5000);
         _engine = new LiveStackingEngine(surfaceCorrelator);
 
         _cameraDriver.StreamFaulted += OnCameraStreamFaulted;
@@ -137,7 +145,12 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
 
     public IReadOnlyList<CameraDeviceInfo> DiscoverCameras() => _cameraDriver.DiscoverCameras();
 
-    public bool ConnectCamera(string cameraId) => _cameraDriver.Connect(cameraId);
+    public bool ConnectCamera(string cameraId)
+    {
+        bool ok = _cameraDriver.Connect(cameraId);
+        if (ok) _activeCameraId = cameraId;
+        return ok;
+    }
 
     public void DisconnectCamera()
     {
@@ -1542,16 +1555,95 @@ public sealed class LiveStackingSessionUseCase : ILiveStackingUseCase
             serSequenceIndex: _serSequenceIndex,
             serSequenceTotal: _serSequenceTotal,
             serFramesRecorded: Volatile.Read(ref _currentFileSerFrames),
-            serElapsedSeconds: Volatile.Read(ref _currentFileElapsedMs) / 1000.0);
+            serElapsedSeconds: Volatile.Read(ref _currentFileElapsedMs) / 1000.0,
+            thermalState: ThermalControl?.GetThermalState(),
+            isReconnectingCamera: _isReconnectingCamera,
+            reconnectAttempt: _reconnectAttempt);
     }
 
     private void OnCameraStreamFaulted(string message)
     {
-        Task.Run(() =>
+        bool allowReconnect;
+        string? camId;
+        CameraStreamConfig streamCfg;
+        bool isLocalVideo;
+        bool sessionActive;
+
+        lock (_sessionLock)
         {
-            EmergencySave();
-            StopSession();
-            SessionError?.Invoke(message);
+            sessionActive = _workerCts is { IsCancellationRequested: false };
+            allowReconnect = sessionActive && _currentOptions.AutoReconnectCamera;
+            camId = _activeCameraId ?? _cameraDriver.ConnectedCamera?.Id;
+            isLocalVideo = _cameraDriver.ConnectedCamera?.IsLocalVideo == true;
+            streamCfg = _currentStreamConfig.Clone();
+        }
+
+        if (!allowReconnect || isLocalVideo || string.IsNullOrWhiteSpace(camId))
+        {
+            Task.Run(() =>
+            {
+                EmergencySave();
+                StopSession();
+                SessionError?.Invoke(message);
+            });
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _reconnectInProgress, 1) == 1)
+        {
+            return;
+        }
+
+        Task.Run(async () =>
+        {
+            try
+            {
+                const int maxAttempts = 5;
+                for (int attempt = 1; attempt <= maxAttempts; attempt++)
+                {
+                    bool stillRunning;
+                    lock (_sessionLock)
+                    {
+                        stillRunning = !_disposed && _workerCts is { IsCancellationRequested: false };
+                    }
+                    if (!stillRunning) return;
+
+                    _isReconnectingCamera = true;
+                    _reconnectAttempt = attempt;
+                    SignalDisplay(immediate: true);
+
+                    await Task.Delay(_reconnectBaseDelayMs * attempt).ConfigureAwait(false);
+
+                    try
+                    {
+                        _cameraDriver.Disconnect();
+                        _ = _cameraDriver.DiscoverCameras();
+                        if (_cameraDriver.Connect(camId!))
+                        {
+                            _cameraDriver.StartVideoStream(streamCfg, OnRawFrameCaptured);
+                            _isReconnectingCamera = false;
+                            _reconnectAttempt = 0;
+                            SignalDisplay(immediate: true);
+                            return;
+                        }
+                    }
+                    catch
+                    {
+                        // Réessayer au prochain palier
+                    }
+                }
+
+                _isReconnectingCamera = false;
+                _reconnectAttempt = 0;
+                EmergencySave();
+                StopSession();
+                SessionError?.Invoke(message);
+            }
+            finally
+            {
+                _isReconnectingCamera = false;
+                Interlocked.Exchange(ref _reconnectInProgress, 0);
+            }
         });
     }
 

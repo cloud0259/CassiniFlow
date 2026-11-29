@@ -130,7 +130,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         TutorialViewModel tutorialVM,
         IUpdateCheckerService? updateChecker = null,
         IQualityTimelineUseCase? qualityTimelineUseCase = null,
-        ILiveStackingUseCase? liveStackingUseCase = null)
+        ILiveStackingUseCase? liveStackingUseCase = null,
+        Domain.Ports.Outbound.ILiveCaptureProfileStore? liveProfileStore = null)
     {
         _loc = localization ?? throw new ArgumentNullException(nameof(localization));
         _userSettings = userSettings ?? throw new ArgumentNullException(nameof(userSettings));
@@ -138,7 +139,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _pipelineRunner = pipelineRunner ?? throw new ArgumentNullException(nameof(pipelineRunner));
         _celestialClassifier = celestialClassifier ?? throw new ArgumentNullException(nameof(celestialClassifier));
         _qualityTimelineUseCase = qualityTimelineUseCase;
-        InitializeLiveStacking(liveStackingUseCase);
+        InitializeLiveStacking(liveStackingUseCase, liveProfileStore);
 
         _maxCpuUsagePercent = _userSettings.Current.MaxCpuUsagePercent;
         _cpuWarningThresholdPercent = _userSettings.Current.CpuWarningThresholdPercent;

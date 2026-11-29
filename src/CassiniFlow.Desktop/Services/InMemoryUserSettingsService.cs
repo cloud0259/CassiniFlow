@@ -40,6 +40,15 @@ public class InMemoryUserSettingsService : IUserSettingsService
         Save();
     }
 
+    public void UpdateLiveCameraSettings(bool showSimulatedCameras, bool autoReconnect, string alpacaHost, int alpacaPort)
+    {
+        Current.ShowSimulatedCameras = showSimulatedCameras;
+        Current.AutoReconnectLiveCamera = autoReconnect;
+        Current.AlpacaHost = string.IsNullOrWhiteSpace(alpacaHost) ? "127.0.0.1" : alpacaHost.Trim();
+        Current.AlpacaPort = Math.Clamp(alpacaPort, 1, 65535);
+        Save();
+    }
+
     public void UpdateProcessingSettings(
         bool winJuposNaming,
         int outputFormatIndex,

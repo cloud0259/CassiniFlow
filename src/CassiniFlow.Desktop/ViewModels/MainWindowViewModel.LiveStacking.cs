@@ -5,13 +5,17 @@ using CommunityToolkit.Mvvm.Input;
 using CassiniFlow.Desktop.Localization;
 using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Ports.Inbound;
+using CassiniFlow.Domain.Ports.Outbound;
 using CassiniFlow.Domain.Services;
+using CassiniFlow.Infrastructure.Serialization;
 
 namespace CassiniFlow.Desktop.ViewModels;
 
 public partial class MainWindowViewModel
 {
     private ILiveStackingUseCase? _liveStackingUseCase;
+    private ILiveCaptureProfileStore? _liveProfileStore;
+    private bool _initializingLiveSettings;
     private LiveDisplayOutput? _pendingLiveRender;
     private int _liveRenderScheduled;
     private int _cameraControlsPushPending;
@@ -26,7 +30,10 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(IsSelectedCameraLocalVideo))]
     [NotifyPropertyChangedFor(nameof(IsSelectedCameraHardware))]
     private CameraDeviceInfo? _selectedCamera;
-    [ObservableProperty] private bool _showSimulatedCameras = true;
+    [ObservableProperty] private bool _showSimulatedCameras = false;
+    [ObservableProperty] private bool _liveAutoReconnectCamera = true;
+    [ObservableProperty] private string _liveAlpacaHost = "127.0.0.1";
+    [ObservableProperty] private int _liveAlpacaPort = 11111;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectCameraButtonText))]
     [NotifyPropertyChangedFor(nameof(CanStartLiveStacking))]
@@ -755,9 +762,173 @@ public partial class MainWindowViewModel
         ? Loc.Format("LiveStacking.StopSerRecord", LiveRecordedSerFrames)
         : Loc.Get("LiveStacking.StartSerRecord");
 
-    internal void InitializeLiveStacking(ILiveStackingUseCase? liveStackingUseCase)
+    // 13. Lot 3 : Gestion Thermique TEC, Profils de Capture & Reconnexion USB
+    public ObservableCollection<LiveCaptureProfile> AvailableLiveProfiles { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDeleteSelectedLiveProfile))]
+    private LiveCaptureProfile? _selectedLiveProfile;
+
+    public bool CanDeleteSelectedLiveProfile => SelectedLiveProfile is { IsBuiltIn: false };
+
+    [ObservableProperty] private string _newLiveProfileName = string.Empty;
+    [ObservableProperty] private bool _isLiveCameraCoolerSupported;
+    [ObservableProperty] private bool _liveCoolerEnabled;
+    [ObservableProperty] private double _liveTargetTempC = -10.0;
+    [ObservableProperty] private string _liveCoolerPowerText = "0 %";
+    [ObservableProperty] private string _liveThermalStatusText = string.Empty;
+    [ObservableProperty] private bool _liveFanEnabled = true;
+    [ObservableProperty] private int _liveDewHeaterPercent;
+    [ObservableProperty] private bool _isLiveCameraReconnecting;
+    [ObservableProperty] private string _liveReconnectStatusText = string.Empty;
+    private bool _updatingThermalFromTelemetry;
+
+    [RelayCommand]
+    public void RefreshLiveProfiles()
+    {
+        if (_liveProfileStore is null) return;
+        string? prev = SelectedLiveProfile?.Name;
+        AvailableLiveProfiles.Clear();
+        foreach (var p in _liveProfileStore.ListProfiles())
+        {
+            AvailableLiveProfiles.Add(p);
+        }
+        SelectedLiveProfile = AvailableLiveProfiles.FirstOrDefault(p => p.Name == prev)
+                           ?? AvailableLiveProfiles.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    public void ApplySelectedLiveProfile()
+    {
+        if (SelectedLiveProfile is not { } prof) return;
+
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveExposureMs = prof.StreamConfig.ExposureMs;
+            LiveGain = prof.StreamConfig.Gain;
+            LiveOffset = prof.StreamConfig.Offset;
+            LiveHighSpeedMode = prof.StreamConfig.HighSpeedMode;
+
+            LiveRollingBufferSize = prof.StackingOptions.RollingBufferSize;
+            LiveSelectedAlignmentMethodIndex = prof.StackingOptions.AlignmentMethod switch
+            {
+                LiveAlignmentMethod.PlanetCog => 1,
+                LiveAlignmentMethod.SurfacePhaseCorrelation => 2,
+                _ => 0
+            };
+            LiveKeepBestPercent = (int)Math.Round(prof.StackingOptions.KeepBestPercent);
+            LiveEnableDigitalAdc = prof.StackingOptions.EnableDigitalAdc;
+            LiveAutoDigitalAdc = prof.StackingOptions.AutoDigitalAdc;
+            LiveEnableSolarHAlpha = prof.StackingOptions.Enhancements.EnableSolarHAlphaColorize;
+            LiveHAlphaContrast = prof.StackingOptions.Enhancements.HAlphaContrast;
+
+            LiveSerLimitModeIndex = (int)prof.SerOptions.LimitMode;
+            LiveSerMaxFrames = prof.SerOptions.MaxFrames;
+            LiveSerDurationSeconds = prof.SerOptions.DurationSeconds;
+            LiveSerUseWinJuposNaming = prof.SerOptions.UseWinJuposNaming;
+            if (!string.IsNullOrWhiteSpace(prof.SerOptions.WinJuposTargetName))
+            {
+                LiveSerWinJuposTarget = prof.SerOptions.WinJuposTargetName;
+            }
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+
+        if (prof.StackingOptions.Wavelets is { } wv)
+        {
+            ApplyWaveletPreset(wv.Preset);
+        }
+        PushLiveCameraControlsToDriver();
+        PushLiveStackingOptionsToEngine();
+        ViewerStatusText = Loc.Format("LiveStacking.ProfileApplied", prof.Name);
+    }
+
+    [RelayCommand]
+    public void SaveCurrentLiveProfile()
+    {
+        if (_liveProfileStore is null) return;
+        string name = string.IsNullOrWhiteSpace(NewLiveProfileName)
+            ? $"{(string.IsNullOrWhiteSpace(LiveSerWinJuposTarget) ? "Custom" : LiveSerWinJuposTarget)}_{DateTime.Now:HHmm}"
+            : NewLiveProfileName.Trim();
+
+        var profile = new LiveCaptureProfile
+        {
+            Name = name,
+            TargetName = LiveSerWinJuposTarget,
+            CameraId = SelectedCamera?.Id,
+            StreamConfig = BuildCameraStreamConfig(),
+            StackingOptions = BuildLiveStackingOptions(),
+            SerOptions = new SerCaptureOptions
+            {
+                LimitMode = (SerCaptureLimitMode)Math.Clamp(LiveSerLimitModeIndex, 0, 2),
+                MaxFrames = LiveSerMaxFrames,
+                DurationSeconds = LiveSerDurationSeconds,
+                UseWinJuposNaming = LiveSerUseWinJuposNaming,
+                WinJuposTargetName = LiveSerWinJuposTarget
+            }
+        };
+        _liveProfileStore.SaveProfile(profile);
+        NewLiveProfileName = string.Empty;
+        RefreshLiveProfiles();
+        SelectedLiveProfile = AvailableLiveProfiles.FirstOrDefault(p => p.Name == name);
+    }
+
+    [RelayCommand]
+    public void DeleteSelectedLiveProfile()
+    {
+        if (_liveProfileStore is null || SelectedLiveProfile is not { IsBuiltIn: false } prof) return;
+        if (_liveProfileStore.DeleteProfile(prof.Name))
+        {
+            RefreshLiveProfiles();
+        }
+    }
+
+    partial void OnLiveCoolerEnabledChanged(bool value)
+    {
+        if (_updatingThermalFromTelemetry) return;
+        _liveStackingUseCase?.ThermalControl?.SetCoolerEnabled(value);
+    }
+
+    partial void OnLiveTargetTempCChanged(double value)
+    {
+        if (_updatingThermalFromTelemetry) return;
+        _liveStackingUseCase?.ThermalControl?.SetTargetTemperatureCelsius(value);
+    }
+
+    partial void OnLiveFanEnabledChanged(bool value)
+    {
+        if (_updatingThermalFromTelemetry) return;
+        _liveStackingUseCase?.ThermalControl?.SetFanEnabled(value);
+    }
+
+    partial void OnLiveDewHeaterPercentChanged(int value)
+    {
+        if (_updatingThermalFromTelemetry) return;
+        _liveStackingUseCase?.ThermalControl?.SetDewHeaterPercent(value);
+    }
+
+    internal void InitializeLiveStacking(ILiveStackingUseCase? liveStackingUseCase, ILiveCaptureProfileStore? profileStore = null)
     {
         _liveStackingUseCase = liveStackingUseCase;
+        _liveProfileStore = profileStore ?? new JsonLiveCaptureProfileStore();
+
+        _initializingLiveSettings = true;
+        try
+        {
+            ShowSimulatedCameras = _userSettings.Current.ShowSimulatedCameras;
+            LiveAutoReconnectCamera = _userSettings.Current.AutoReconnectLiveCamera;
+            LiveAlpacaHost = _userSettings.Current.AlpacaHost;
+            LiveAlpacaPort = _userSettings.Current.AlpacaPort;
+        }
+        finally
+        {
+            _initializingLiveSettings = false;
+        }
+
+        RefreshLiveProfiles();
         if (_liveStackingUseCase is not null)
         {
             _liveStackingUseCase.DisplayUpdated += OnLiveDisplayUpdated;
@@ -832,9 +1003,38 @@ public partial class MainWindowViewModel
 
     partial void OnShowSimulatedCamerasChanged(bool value)
     {
+        if (!_initializingLiveSettings)
+        {
+            _userSettings.UpdateLiveCameraSettings(value, LiveAutoReconnectCamera, LiveAlpacaHost, LiveAlpacaPort);
+        }
         if (!IsLiveCameraConnected)
         {
             RefreshLiveCameras();
+        }
+    }
+
+    partial void OnLiveAutoReconnectCameraChanged(bool value)
+    {
+        if (!_initializingLiveSettings)
+        {
+            _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, value, LiveAlpacaHost, LiveAlpacaPort);
+        }
+        PushLiveStackingOptionsToEngine();
+    }
+
+    partial void OnLiveAlpacaHostChanged(string value)
+    {
+        if (!_initializingLiveSettings)
+        {
+            _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, LiveAutoReconnectCamera, value, LiveAlpacaPort);
+        }
+    }
+
+    partial void OnLiveAlpacaPortChanged(int value)
+    {
+        if (!_initializingLiveSettings)
+        {
+            _userSettings.UpdateLiveCameraSettings(ShowSimulatedCameras, LiveAutoReconnectCamera, LiveAlpacaHost, value);
         }
     }
 
@@ -846,7 +1046,7 @@ public partial class MainWindowViewModel
         var discovered = _liveStackingUseCase.DiscoverCameras();
         var filtered = ShowSimulatedCameras
             ? discovered
-            : discovered.Where(c => !c.IsSimulated).ToList();
+            : discovered.Where(c => !c.IsSimulated || c.IsLocalVideo).ToList();
 
         string? prevId = SelectedCamera?.Id;
 
@@ -885,6 +1085,7 @@ public partial class MainWindowViewModel
             if (_liveStackingUseCase.ConnectCamera(cam.Id))
             {
                 IsLiveCameraConnected = true;
+                IsLiveCameraCoolerSupported = cam.IsCoolerCam;
                 ViewerTitle = cam.Name;
                 ViewerStatusText = Loc.Format("LiveStacking.StatusConnected", cam.Name);
             }
@@ -1184,7 +1385,8 @@ public partial class MainWindowViewModel
                 GhostOpacityPercent = Math.Clamp(LiveGhostOpacityPercent, 0, 100)
             },
             ReticuleMode = (LiveReticuleMode)Math.Clamp(LiveReticuleModeIndex, 0, 4),
-            EnableDriftGraph = true
+            EnableDriftGraph = true,
+            AutoReconnectCamera = LiveAutoReconnectCamera
         };
     }
 
@@ -1410,6 +1612,32 @@ public partial class MainWindowViewModel
                 LiveCollimationStatusText = col.IsValid
                     ? Loc.Format("LiveStacking.CollimationScore", col.ScorePercent, col.ConcentricityErrorPx)
                     : Loc.Get("LiveStacking.CollimationNoTarget");
+            }
+
+            IsLiveCameraReconnecting = tel.IsReconnectingCamera;
+            LiveReconnectStatusText = tel.IsReconnectingCamera
+                ? Loc.Format("LiveStacking.ReconnectingAttempt", tel.ReconnectAttempt)
+                : string.Empty;
+
+            if (tel.ThermalState is { IsSupported: true } therm)
+            {
+                IsLiveCameraCoolerSupported = true;
+                _updatingThermalFromTelemetry = true;
+                try
+                {
+                    LiveCoolerEnabled = therm.CoolerEnabled;
+                    LiveTargetTempC = therm.TargetTemperatureC;
+                    LiveFanEnabled = therm.FanEnabled;
+                    LiveDewHeaterPercent = therm.DewHeaterPercent;
+                }
+                finally
+                {
+                    _updatingThermalFromTelemetry = false;
+                }
+                LiveCoolerPowerText = $"{therm.CoolerPowerPercent:F0} %";
+                LiveThermalStatusText = therm.CoolerEnabled
+                    ? $"{therm.CurrentTemperatureC:F1} °C → {therm.TargetTemperatureC:F1} °C ({(therm.IsStabilized ? "OK" : "...")})"
+                    : $"{therm.CurrentTemperatureC:F1} °C";
             }
 
             if (tel.LocalVideoState is { IsLoaded: true } lvs)

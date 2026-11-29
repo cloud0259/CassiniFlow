@@ -466,7 +466,12 @@
     "ProfilesDesc": "Save or load parameter configurations to optimize imaging throughput across sessions for the same celestial object (Jupiter, Saturn, Moon, etc.).",
     "ImportSettingsButton": "Import Settings...",
     "ExportSettingsButton": "Export Settings...",
-    "TotalCoresDetected": "Detected processor: {0} logical cores"
+    "TotalCoresDetected": "Detected processor: {0} logical cores",
+    "LiveCamerasTitle": "Live Cameras, Simulators & ASCOM Alpaca",
+    "ShowSimulators": "Show camera simulators",
+    "AutoReconnectCamera": "Automatic USB reconnection on stream fault",
+    "AlpacaHost": "ASCOM Alpaca Host:",
+    "AlpacaPort": "Alpaca Port:"
   },
   "Tutorial": {
     "Title": "Interactive Tutorial",
@@ -744,7 +749,19 @@
     "GhostOverlay": "Overlay Ghosted Image",
     "GhostOpacity": "Ghost opacity (%):",
     "CaptureGhost": "Capture Ghost",
-    "ClearGhost": "Clear Ghost"
+    "ClearGhost": "Clear Ghost",
+    "ThermalTitle": "Thermal Control (TEC)",
+    "CoolerOn": "TEC Cooler",
+    "TargetTemp": "Target Temp (°C):",
+    "FanOn": "Cooling Fan",
+    "DewHeater": "Dew Heater (%):",
+    "CaptureProfilesTitle": "Capture Profiles",
+    "ApplyProfile": "Apply",
+    "DeleteProfile": "Delete",
+    "SaveProfile": "Save",
+    "NewProfileWatermark": "Profile name...",
+    "ProfileApplied": "✔ Profile applied: {0}",
+    "ReconnectingAttempt": "↻ Reconnecting USB ({0}/5)..."
   },
   "Alignment": {
     "TileSize": "Tile size:",

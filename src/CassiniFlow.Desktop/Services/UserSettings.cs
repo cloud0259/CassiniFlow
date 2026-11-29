@@ -36,5 +36,11 @@ public sealed class UserSettings
     public bool SharpeningEnabled { get; set; } = true;
     public int SharpeningBlendPercent { get; set; } = 10;
     public bool FeatheringEnabled { get; set; } = true;
+
+    // Live Stacking & Caméras (Lot 3) — simulateurs masqués par défaut
+    public bool ShowSimulatedCameras { get; set; } = false;
+    public bool AutoReconnectLiveCamera { get; set; } = true;
+    public string AlpacaHost { get; set; } = "127.0.0.1";
+    public int AlpacaPort { get; set; } = 11111;
 }
 

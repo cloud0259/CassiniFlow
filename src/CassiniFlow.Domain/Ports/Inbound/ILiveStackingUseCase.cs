@@ -40,6 +40,11 @@ public interface ILiveStackingUseCase : IDisposable
     ILocalVideoPlaybackControl? LocalVideoControl { get; }
 
     /// <summary>
+    /// Contrôleur thermique optionnel (TEC / Ventilateur / Anti-buée) si le pilote caméra le supporte.
+    /// </summary>
+    ICameraThermalControl? ThermalControl { get; }
+
+    /// <summary>
     /// Liste les caméras détectées par le pilote sous-jacent.
     /// </summary>
     IReadOnlyList<CameraDeviceInfo> DiscoverCameras();

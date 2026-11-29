@@ -131,7 +131,12 @@ internal static unsafe class ZwoAsiNative
         ASI_AUTO_MAX_EXP = 11,
         ASI_AUTO_TARGET_BRIGHTNESS = 12,
         ASI_HARDWARE_BIN = 13,
-        ASI_HIGH_SPEED_MODE = 14
+        ASI_HIGH_SPEED_MODE = 14,
+        ASI_COOLER_POWER_PERC = 15,
+        ASI_TARGET_TEMP = 16,
+        ASI_COOLER_ON = 17,
+        ASI_FAN_ON = 18,
+        ASI_ANTI_DEW_HEATER = 21
     }
 
     public enum ASI_ERROR_CODE : int

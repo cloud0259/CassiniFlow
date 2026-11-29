@@ -389,6 +389,7 @@ public sealed class LiveStackingOptions
     public LiveDisplayFxSettings DisplayFx { get; set; } = new();
     public LiveReticuleMode ReticuleMode { get; set; } = LiveReticuleMode.None;
     public bool EnableDriftGraph { get; set; } = true;
+    public bool AutoReconnectCamera { get; set; } = true;
 
     public LiveStackingOptions Clone() => new()
     {
@@ -446,7 +447,8 @@ public sealed class LiveStackingOptions
         Roi = Roi.Clone(),
         DisplayFx = DisplayFx.Clone(),
         ReticuleMode = ReticuleMode,
-        EnableDriftGraph = EnableDriftGraph
+        EnableDriftGraph = EnableDriftGraph,
+        AutoReconnectCamera = AutoReconnectCamera
     };
 }
 
@@ -496,7 +498,10 @@ public sealed record LiveStackingTelemetry(
     int ActiveRoiY = 0,
     int ActiveRoiWidth = 0,
     int ActiveRoiHeight = 0,
-    bool HasGhostFrame = false);
+    bool HasGhostFrame = false,
+    CameraThermalState? ThermalState = null,
+    bool IsReconnectingCamera = false,
+    int ReconnectAttempt = 0);
 
 /// <summary>
 /// Résultat de la prise d'un instantané (Snapshot) pendant le Live Stacking.

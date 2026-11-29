@@ -61,11 +61,6 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
 
-                        <CheckBox Content="{loc:Tr LiveStacking.ShowSimulators}"
-                                  IsChecked="{Binding ShowSimulatedCameras}"
-                                  IsEnabled="{Binding !IsLiveCameraConnected}"
-                                  FontSize="11" Margin="0,-2,0,0"/>
-
                         <Grid ColumnDefinitions="*,8,*">
                             <Button Grid.Column="0"
                                     Content="{Binding ConnectCameraButtonText}"
@@ -207,6 +202,52 @@
                         </Grid>
 
                         <CheckBox Content="{loc:Tr LiveStacking.HighSpeedMode}" IsChecked="{Binding LiveHighSpeedMode}" FontSize="12"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- GESTION THERMIQUE (CAMÉRAS REFROIDIES TEC) -->
+                <Border Classes="groupbox" Padding="10,8" IsVisible="{Binding IsLiveCameraCoolerSupported}">
+                    <StackPanel Spacing="7">
+                        <TextBlock Text="{loc:Tr LiveStacking.ThermalTitle}" FontWeight="Bold" FontSize="12"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.CoolerOn}" IsChecked="{Binding LiveCoolerEnabled}" FontSize="12"/>
+                            <TextBlock Grid.Column="1" Text="{Binding LiveCoolerPowerText}" FontSize="11" Foreground="{DynamicResource AppBadgeFormat}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,100" IsEnabled="{Binding LiveCoolerEnabled}">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.TargetTemp}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveTargetTempC}" Minimum="-40" Maximum="30" Increment="1" FormatString="0.0"/>
+                        </Grid>
+                        <TextBlock Text="{Binding LiveThermalStatusText}" FontSize="11" Foreground="{DynamicResource AppStatusSuccess}"/>
+                        <CheckBox Content="{loc:Tr LiveStacking.FanOn}" IsChecked="{Binding LiveFanEnabled}" FontSize="11"/>
+                        <Grid ColumnDefinitions="*,100">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.DewHeater}" Classes="label"/>
+                            <controls:NumberStepper Grid.Column="1" Value="{Binding LiveDewHeaterPercent}" Minimum="0" Maximum="100" Increment="10" FormatString="0"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- PROFILS DE CAPTURE PAR CIBLE -->
+                <Border Classes="groupbox" Padding="10,8">
+                    <StackPanel Spacing="7">
+                        <TextBlock Text="{loc:Tr LiveStacking.CaptureProfilesTitle}" FontWeight="Bold" FontSize="12"/>
+                        <ComboBox ItemsSource="{Binding AvailableLiveProfiles}"
+                                  SelectedItem="{Binding SelectedLiveProfile}"
+                                  HorizontalAlignment="Stretch"
+                                  FontSize="11">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:LiveCaptureProfile">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Grid ColumnDefinitions="*,6,Auto">
+                            <Button Grid.Column="0" Content="{loc:Tr LiveStacking.ApplyProfile}" Command="{Binding ApplySelectedLiveProfileCommand}" FontSize="11" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                            <Button Grid.Column="2" Content="{loc:Tr LiveStacking.DeleteProfile}" Command="{Binding DeleteSelectedLiveProfileCommand}" IsEnabled="{Binding CanDeleteSelectedLiveProfile}" FontSize="11" Padding="8,4"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,6,Auto">
+                            <TextBox Grid.Column="0" Text="{Binding NewLiveProfileName}" PlaceholderText="{loc:Tr LiveStacking.NewProfileWatermark}" FontSize="11"/>
+                            <Button Grid.Column="2" Content="{loc:Tr LiveStacking.SaveProfile}" Command="{Binding SaveCurrentLiveProfileCommand}" FontSize="11" Padding="8,4"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
             </StackPanel>

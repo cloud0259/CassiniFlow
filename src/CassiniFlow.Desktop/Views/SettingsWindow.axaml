@@ -106,6 +106,25 @@
                 </StackPanel>
             </Border>
 
+            <!-- Section Live Stacking : Caméras, Simulateurs & ASCOM Alpaca -->
+            <Border Background="{DynamicResource AppPanelSubtleBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{loc:Tr Settings.LiveCamerasTitle}" FontSize="12.5" FontWeight="SemiBold"/>
+                    <CheckBox Content="{loc:Tr Settings.ShowSimulators}" IsChecked="{Binding ShowSimulatedCameras}" FontSize="12"/>
+                    <CheckBox Content="{loc:Tr Settings.AutoReconnectCamera}" IsChecked="{Binding LiveAutoReconnectCamera}" FontSize="12"/>
+                    <Grid ColumnDefinitions="*,8,100">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="{loc:Tr Settings.AlpacaHost}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}"/>
+                            <TextBox Text="{Binding LiveAlpacaHost}" FontSize="12"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="2">
+                            <TextBlock Text="{loc:Tr Settings.AlpacaPort}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}"/>
+                            <TextBox Text="{Binding LiveAlpacaPort}" FontSize="12"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Section Import / Export des paramètres de session -->
             <Border Background="{DynamicResource AppPanelSubtleBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12">
                 <StackPanel Spacing="8">

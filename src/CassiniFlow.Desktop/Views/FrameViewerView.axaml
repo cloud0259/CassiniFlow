@@ -200,6 +200,7 @@
                         <TextBlock Text="{Binding LiveHudBufferText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeAccent}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding LiveHudAcceptedRejectedText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding LiveSerStatusSummaryText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppBadgeAccent}" Margin="0,0,8,0" IsVisible="{Binding IsLiveRecordingSer}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LiveReconnectStatusText}" FontSize="11" FontWeight="Bold" Foreground="#ef4444" Margin="0,0,8,0" IsVisible="{Binding IsLiveCameraReconnecting}" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding LiveHudSeeingText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppStatusSuccess}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding LiveHudSensorTempText}" FontSize="11" Foreground="{DynamicResource AppTextSecondary}" VerticalAlignment="Center"/>
                     </WrapPanel>

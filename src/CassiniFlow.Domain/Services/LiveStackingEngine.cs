@@ -1584,7 +1584,10 @@ public sealed class LiveStackingEngine : IDisposable
         int serSequenceIndex = 0,
         int serSequenceTotal = 0,
         long serFramesRecorded = 0,
-        double serElapsedSeconds = 0.0)
+        double serElapsedSeconds = 0.0,
+        CameraThermalState? thermalState = null,
+        bool isReconnectingCamera = false,
+        int reconnectAttempt = 0)
     {
         LiveHistogramData? histogram = GetLatestHistogramSnapshot();
         LiveCalibrationMode calibrationMode = _calibrationProcessor.ActiveCaptureMode;
@@ -1641,7 +1644,10 @@ public sealed class LiveStackingEngine : IDisposable
                 ActiveRoiY: _activeRoiY,
                 ActiveRoiWidth: _activeRoiWidth,
                 ActiveRoiHeight: _activeRoiHeight,
-                HasGhostFrame: _ghostReferenceFrame is not null);
+                HasGhostFrame: _ghostReferenceFrame is not null,
+                ThermalState: thermalState,
+                IsReconnectingCamera: isReconnectingCamera,
+                ReconnectAttempt: reconnectAttempt);
         }
     }
 

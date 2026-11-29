@@ -9,7 +9,7 @@ namespace CassiniFlow.Infrastructure.Adapters;
 /// <summary>
 /// Adaptateur de pilote matériel pur pour les caméras planétaires ZWO ASI (via ASICamera2 SDK).
 /// </summary>
-public sealed class ZwoAsiHardwareCameraDriver : ICameraProvider
+public sealed class ZwoAsiHardwareCameraDriver : ICameraProvider, ICameraThermalControl
 {
     public const string HardwareIdPrefix = "zwo-hw-";
     public int Priority => 0;
@@ -240,6 +240,88 @@ public sealed class ZwoAsiHardwareCameraDriver : ICameraProvider
             {
                 // Ignorer à la fermeture
             }
+        }
+    }
+
+    private double _targetTempC = -10.0;
+    private bool _coolerEnabled;
+    private bool _fanEnabled = true;
+    private int _dewHeaterPercent;
+
+    public CameraThermalState GetThermalState()
+    {
+        CameraDeviceInfo? cam;
+        lock (_stateLock) cam = _connectedCamera;
+        if (cam is null)
+        {
+            return new CameraThermalState(false, false, 20.0, 20.0, 0.0, false, 0, true);
+        }
+
+        double curT = GetSensorTemperatureCelsius();
+        if (!cam.IsCoolerCam)
+        {
+            return new CameraThermalState(false, false, curT, curT, 0.0, false, 0, true);
+        }
+
+        double power = 0.0;
+        bool coolerOn = _coolerEnabled;
+        double tgtT = _targetTempC;
+        try
+        {
+            ZwoAsiNative.ASIGetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_COOLER_POWER_PERC, out CLong pVal, out _);
+            power = Math.Clamp((int)pVal.Value, 0, 100);
+            ZwoAsiNative.ASIGetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_TARGET_TEMP, out CLong tVal, out _);
+            tgtT = (int)tVal.Value;
+            ZwoAsiNative.ASIGetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_COOLER_ON, out CLong cVal, out _);
+            coolerOn = cVal.Value != 0;
+        }
+        catch { }
+
+        bool stabilized = !coolerOn || Math.Abs(curT - tgtT) <= 0.6;
+        return new CameraThermalState(true, coolerOn, curT, tgtT, power, _fanEnabled, _dewHeaterPercent, stabilized);
+    }
+
+    public void SetCoolerEnabled(bool enabled)
+    {
+        _coolerEnabled = enabled;
+        CameraDeviceInfo? cam;
+        lock (_stateLock) cam = _connectedCamera;
+        if (cam is { IsCoolerCam: true })
+        {
+            try { ZwoAsiNative.ASISetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_COOLER_ON, new CLong(enabled ? 1 : 0), 0); } catch { }
+        }
+    }
+
+    public void SetTargetTemperatureCelsius(double targetTempC)
+    {
+        _targetTempC = Math.Clamp(targetTempC, -45.0, 35.0);
+        CameraDeviceInfo? cam;
+        lock (_stateLock) cam = _connectedCamera;
+        if (cam is { IsCoolerCam: true })
+        {
+            try { ZwoAsiNative.ASISetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_TARGET_TEMP, new CLong((int)Math.Round(_targetTempC)), 0); } catch { }
+        }
+    }
+
+    public void SetFanEnabled(bool enabled)
+    {
+        _fanEnabled = enabled;
+        CameraDeviceInfo? cam;
+        lock (_stateLock) cam = _connectedCamera;
+        if (cam is { IsCoolerCam: true })
+        {
+            try { ZwoAsiNative.ASISetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_FAN_ON, new CLong(enabled ? 1 : 0), 0); } catch { }
+        }
+    }
+
+    public void SetDewHeaterPercent(int percent)
+    {
+        _dewHeaterPercent = Math.Clamp(percent, 0, 100);
+        CameraDeviceInfo? cam;
+        lock (_stateLock) cam = _connectedCamera;
+        if (cam is { IsCoolerCam: true })
+        {
+            try { ZwoAsiNative.ASISetControlValue(cam.CameraIndex, ZwoAsiNative.ASI_CONTROL_TYPE.ASI_ANTI_DEW_HEATER, new CLong(_dewHeaterPercent > 0 ? 1 : 0), 0); } catch { }
         }
     }
 

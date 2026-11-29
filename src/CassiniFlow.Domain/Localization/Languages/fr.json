@@ -466,7 +466,12 @@
     "ProfilesDesc": "Sauvegardez ou chargez la configuration des paramètres pour optimiser vos sessions d'imagerie sur une même cible (Jupiter, Saturne, Lune, etc.).",
     "ImportSettingsButton": "Importer des paramètres...",
     "ExportSettingsButton": "Exporter les paramètres...",
-    "TotalCoresDetected": "Processeur détecté : {0} cœurs logiques"
+    "TotalCoresDetected": "Processeur détecté : {0} cœurs logiques",
+    "LiveCamerasTitle": "Caméras Live, Simulateurs & ASCOM Alpaca",
+    "ShowSimulators": "Afficher les simulateurs de caméra",
+    "AutoReconnectCamera": "Reconnexion USB automatique en cas de coupure",
+    "AlpacaHost": "Hôte ASCOM Alpaca :",
+    "AlpacaPort": "Port Alpaca :"
   },
   "Tutorial": {
     "Title": "Didacticiel Interactif",
@@ -744,7 +749,19 @@
     "GhostOverlay": "Superposer Image Fantôme",
     "GhostOpacity": "Opacité fantôme (%) :",
     "CaptureGhost": "Capturer Fantôme",
-    "ClearGhost": "Effacer Fantôme"
+    "ClearGhost": "Effacer Fantôme",
+    "ThermalTitle": "Gestion Thermique (TEC)",
+    "CoolerOn": "Refroidissement TEC",
+    "TargetTemp": "Consigne (°C) :",
+    "FanOn": "Ventilateur capteur",
+    "DewHeater": "Anti-buée (%) :",
+    "CaptureProfilesTitle": "Profils de Capture",
+    "ApplyProfile": "Appliquer",
+    "DeleteProfile": "Suppr.",
+    "SaveProfile": "Sauver",
+    "NewProfileWatermark": "Nom du profil...",
+    "ProfileApplied": "✔ Profil appliqué : {0}",
+    "ReconnectingAttempt": "↻ Reconnexion USB ({0}/5)..."
   },
   "Alignment": {
     "TileSize": "Taille des tuiles :",

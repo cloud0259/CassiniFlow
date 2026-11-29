@@ -137,7 +137,10 @@ public partial class App : Avalonia.Application
         services.AddSingleton<ISurfaceCorrelator, OpenCvSurfaceCorrelator>();
         services.AddSingleton<ILiveSnapshotExporter, LiveSnapshotExporterAdapter>();
         services.AddSingleton<ISerRecorderFactory, SerRecorderFactoryAdapter>();
+        services.AddSingleton<ILiveCaptureProfileStore, Infrastructure.Serialization.JsonLiveCaptureProfileStore>();
         services.AddSingleton<ICameraProvider, ZwoAsiHardwareCameraDriver>();
+        services.AddSingleton<ICameraProvider, OptionalNativeSdkCameraDriver>();
+        services.AddSingleton<ICameraProvider, AscomAlpacaCameraDriver>();
         services.AddSingleton<ICameraProvider, LocalVideoCameraDriver>();
         services.AddSingleton<ICameraProvider, SyntheticCameraDriver>();
         services.AddSingleton<ICameraDriver, CompositeCameraDriver>();
