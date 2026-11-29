@@ -16,7 +16,7 @@ using CassiniFlow.Desktop.Theme;
 
 namespace CassiniFlow.Desktop.ViewModels;
 
-public partial class MainWindowViewModel : ObservableObject
+public partial class MainWindowViewModel : ObservableObject, IDisposable
 {
 
     [ObservableProperty] private int _selectedTabIndex;
@@ -381,6 +381,20 @@ public partial class MainWindowViewModel : ObservableObject
         foreach (var f in SourceFiles) f.RefreshLocalizedText();
         if (SelectedSourceFile is not null) RequestPreviewUpdate(reloadFromDisk: false);
         if (IsTutorialActive) UpdateTutorialStep();
+        OnPropertyChanged(nameof(ConnectCameraButtonText));
+        OnPropertyChanged(nameof(StartStopLiveStackingButtonText));
+        OnPropertyChanged(nameof(LiveRecordSerButtonText));
+        OnPropertyChanged(nameof(LiveVideoPauseButtonText));
+        OnPropertyChanged(nameof(LiveVideoFileName));
+        OnPropertyChanged(nameof(LiveVideoProgressText));
+    }
+
+    public void Dispose()
+    {
+        Loc.LanguageChanged -= RefreshLocalizedTexts;
+        _themeService.ThemeChanged -= OnThemeChanged;
+        SourceFiles.CollectionChanged -= OnSourceFilesCollectionChanged;
+        DisposeLiveStacking();
     }
 
     // Accordion Sections Expanders State

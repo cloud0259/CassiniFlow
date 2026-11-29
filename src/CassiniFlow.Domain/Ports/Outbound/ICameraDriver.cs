@@ -8,6 +8,11 @@ namespace CassiniFlow.Domain.Ports.Outbound;
 public interface ICameraDriver : IDisposable
 {
     /// <summary>
+    /// Événement déclenché en cas d'erreur fatale du flux vidéo (déconnexion USB, erreur SDK, fichier vidéo illisible).
+    /// </summary>
+    event Action<string>? StreamFaulted;
+
+    /// <summary>
     /// Énumère les caméras astronomiques disponibles (physiques et/ou simulées).
     /// </summary>
     IReadOnlyList<CameraDeviceInfo> DiscoverCameras();
@@ -66,4 +71,13 @@ public interface ICameraDriver : IDisposable
     /// Retourne le nombre de trames perdues par le contrôleur USB depuis le début du flux.
     /// </summary>
     int GetDroppedFramesCount();
+}
+
+/// <summary>
+/// Fournisseur de caméras injectable dans <see cref="ICameraDriver"/> composite sans ambiguïté de constructeur DI.
+/// </summary>
+public interface ICameraProvider : ICameraDriver
+{
+    int Priority { get; }
+    bool CanHandle(string cameraId);
 }

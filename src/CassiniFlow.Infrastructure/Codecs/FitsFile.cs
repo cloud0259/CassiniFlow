@@ -46,6 +46,16 @@ public static class FitsFile
         }
     }
 
+    public static BayerPattern ParseBayerPattern(string? bayerPat)
+    {
+        if (string.IsNullOrWhiteSpace(bayerPat)) return BayerPattern.Rggb;
+        string upper = bayerPat.Trim().ToUpperInvariant();
+        if (upper.Contains("BGGR")) return BayerPattern.Bggr;
+        if (upper.Contains("GRBG")) return BayerPattern.Grbg;
+        if (upper.Contains("GBRG")) return BayerPattern.Gbrg;
+        return BayerPattern.Rggb;
+    }
+
     public static FitsMetadata ReadMetadata(Stream stream)
     {
         var meta = new FitsMetadata();
@@ -109,7 +119,8 @@ public static class FitsFile
         int channels = meta.Planes >= 3 ? 3 : 1;
         var frame = new AstroFrame(meta.Width, meta.Height, channels, Math.Abs(meta.BitPix))
         {
-            IsBayerRaw = !string.IsNullOrEmpty(meta.BayerPat)
+            IsBayerRaw = !string.IsNullOrEmpty(meta.BayerPat),
+            BayerPattern = ParseBayerPattern(meta.BayerPat)
         };
 
         int pixelCount = meta.Width * meta.Height;
@@ -167,6 +178,7 @@ public static class FitsFile
         var dst = new AstroFrame(cropWidth, cropHeight, channels, Math.Abs(meta.BitPix))
         {
             IsBayerRaw = isBayer,
+            BayerPattern = ParseBayerPattern(meta.BayerPat),
             DetectedCentroidX = cropWidth / 2,
             DetectedCentroidY = cropHeight / 2
         };

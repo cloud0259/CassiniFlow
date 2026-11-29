@@ -1,4 +1,5 @@
 using CassiniFlow.Domain.Models;
+using CassiniFlow.Domain.Ports.Outbound;
 
 namespace CassiniFlow.Domain.Ports.Inbound;
 
@@ -11,6 +12,21 @@ public interface ILiveStackingUseCase : IDisposable
     /// Événement déclenché lorsqu'une nouvelle image empilée (avec post-traitement d'affichage) et la télémétrie associée sont prêtes.
     /// </summary>
     event Action<AstroFrame, LiveStackingTelemetry>? FrameStacked;
+
+    /// <summary>
+    /// Événement enrichi incluant l'image principale et l'image de comparaison optionnelle pour le mode scindé Avant/Après.
+    /// </summary>
+    event Action<LiveDisplayOutput>? DisplayUpdated;
+
+    /// <summary>
+    /// Événement déclenché lorsqu'une erreur fatale survient sur la session ou la caméra.
+    /// </summary>
+    event Action<string>? SessionError;
+
+    /// <summary>
+    /// Contrôleur optionnel de lecture vidéo locale si le pilote sous-jacent le supporte.
+    /// </summary>
+    ILocalVideoPlaybackControl? LocalVideoControl { get; }
 
     /// <summary>
     /// Liste les caméras détectées par le pilote sous-jacent.
@@ -58,9 +74,9 @@ public interface ILiveStackingUseCase : IDisposable
     void UpdateCameraControls(double exposureMs, int gain, int offset, int wbR, int wbB, bool autoExp = false, bool autoGain = false);
 
     /// <summary>
-    /// Sauvegarde instantanément l'empilement courant en 16-bit brut (FITS/TIFF) ainsi qu'en PNG 8-bit avec accentuation.
+    /// Sauvegarde instantanément l'empilement courant en 16-bit brut (FITS/TIFF), en PNG 8-bit avec accentuation, et optionnellement en TIFF 16-bit avec ondelettes.
     /// </summary>
-    LiveSnapshotResult TakeSnapshot(string outputDirectory, string filePrefix = "LiveStack", bool preferFitsOverTiff = true);
+    LiveSnapshotResult TakeSnapshot(string outputDirectory, string filePrefix = "LiveStack", bool preferFitsOverTiff = true, bool exportSharpened16Bit = false);
 
     /// <summary>
     /// Démarre l'enregistrement continu du flux caméra brut vers un fichier .SER en arrière-plan.

@@ -257,6 +257,11 @@ public partial class MainWindowViewModel
 
     partial void OnWorkflowModeChanged(StackingWorkflowMode value)
     {
+        if (value != StackingWorkflowMode.LiveStacking)
+        {
+            StopLiveSessionIfActive();
+        }
+
         IsWorkflowPreProcessingOnly = value == StackingWorkflowMode.PreProcessingOnly;
         IsWorkflowStackingOnly = value == StackingWorkflowMode.StackingOnly;
         IsWorkflowDirectStreamAllInOne = value == StackingWorkflowMode.DirectStreamAllInOne;

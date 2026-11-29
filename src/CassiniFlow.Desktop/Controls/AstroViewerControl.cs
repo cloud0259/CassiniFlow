@@ -20,11 +20,18 @@ namespace CassiniFlow.Desktop.Controls;
 public sealed class AstroViewerControl : Control
 {
     private WriteableBitmap? _bitmap;
+    private WriteableBitmap? _beforeBitmap;
     private AstroFrame? _renderedFrame;
+    private AstroFrame? _beforeFrame;
     private DetectionResult? _renderedDetection;
+    private MainWindowViewModel? _subscribedVm;
     private double _previewScale = 1.0;
     private Rect _lastImageDestRect;
     private bool _isDragging;
+    private bool _isDraggingSplit;
+    private double _splitRatio = 0.5;
+    private string _leftLabel = string.Empty;
+    private string _rightLabel = string.Empty;
 
     private static readonly IBrush BgBrush = new SolidColorBrush(Color.Parse("#14171d"));
     private static readonly IBrush BorderBrushColor = new SolidColorBrush(Color.Parse("#2b313d"));
@@ -54,6 +61,11 @@ public sealed class AstroViewerControl : Control
     {
         base.OnDetachedFromVisualTree(e);
         Loc.LanguageChanged -= OnLanguageChanged;
+        UnsubscribeFromVm();
+        _bitmap?.Dispose();
+        _bitmap = null;
+        _beforeBitmap?.Dispose();
+        _beforeBitmap = null;
     }
 
     private void OnLanguageChanged()
@@ -61,40 +73,104 @@ public sealed class AstroViewerControl : Control
         InvalidateVisual();
     }
 
+    private void UnsubscribeFromVm()
+    {
+        if (_subscribedVm is not null)
+        {
+            _subscribedVm.PreviewReady -= OnPreviewReady;
+            _subscribedVm.LiveSplitPreviewReady -= OnLiveSplitPreviewReady;
+            _subscribedVm.PropertyChanged -= OnVmPropertyChanged;
+            _subscribedVm = null;
+        }
+    }
+
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(MainWindowViewModel.IsAlignmentGridVisible)
+            or nameof(MainWindowViewModel.CurrentAlignmentGrid)
+            or nameof(MainWindowViewModel.ShowOverlayBoxes)
+            or nameof(MainWindowViewModel.PreviewCroppedOutput)
+            or nameof(MainWindowViewModel.IsWorkflowPreProcessingOnly)
+            or nameof(MainWindowViewModel.WorkflowMode)
+            or nameof(MainWindowViewModel.LiveSelectedViewModeIndex))
+        {
+            InvalidateVisual();
+        }
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        UnsubscribeFromVm();
         if (DataContext is MainWindowViewModel vm)
         {
+            _subscribedVm = vm;
             vm.PreviewReady += OnPreviewReady;
-            vm.PropertyChanged += (s, args) =>
-            {
-                if (args.PropertyName is nameof(MainWindowViewModel.IsAlignmentGridVisible)
-                    or nameof(MainWindowViewModel.CurrentAlignmentGrid)
-                    or nameof(MainWindowViewModel.ShowOverlayBoxes)
-                    or nameof(MainWindowViewModel.PreviewCroppedOutput)
-                    or nameof(MainWindowViewModel.IsWorkflowPreProcessingOnly)
-                    or nameof(MainWindowViewModel.WorkflowMode))
-                {
-                    InvalidateVisual();
-                }
-            };
+            vm.LiveSplitPreviewReady += OnLiveSplitPreviewReady;
+            vm.PropertyChanged += OnVmPropertyChanged;
         }
     }
 
     private void OnPreviewReady(AstroFrame? frame, DetectionResult? detection, double previewScale)
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         {
-            _renderedFrame = frame;
-            _renderedDetection = detection;
-            _previewScale = previewScale > 0 ? previewScale : 1.0;
-            if (frame is not null && DataContext is MainWindowViewModel vm)
-            {
-                EnsureBitmapAndBlit(frame, detection?.Threshold8BitUsed ?? 40, vm.ShowDetectedPixelsRed);
-            }
-            InvalidateVisual();
-        }, Avalonia.Threading.DispatcherPriority.Render);
+            ApplyPreviewOnUiThread(frame, detection, previewScale);
+        }
+        else
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => ApplyPreviewOnUiThread(frame, detection, previewScale),
+                Avalonia.Threading.DispatcherPriority.Background);
+        }
+    }
+
+    private void ApplyPreviewOnUiThread(AstroFrame? frame, DetectionResult? detection, double previewScale)
+    {
+        _renderedFrame = frame;
+        _beforeFrame = null;
+        _renderedDetection = detection;
+        _previewScale = previewScale > 0 ? previewScale : 1.0;
+        if (frame is not null && DataContext is MainWindowViewModel vm)
+        {
+            bool showRed = vm.IsFileWorkflowMode && vm.ShowDetectedPixelsRed;
+            EnsureBitmapAndBlit(ref _bitmap, frame, detection?.Threshold8BitUsed ?? 40, showRed);
+        }
+        InvalidateVisual();
+    }
+
+    private void OnLiveSplitPreviewReady(AstroFrame? primary, AstroFrame? before, string? leftLabel, string? rightLabel)
+    {
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            ApplyLiveSplitOnUiThread(primary, before, leftLabel, rightLabel);
+        }
+        else
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => ApplyLiveSplitOnUiThread(primary, before, leftLabel, rightLabel),
+                Avalonia.Threading.DispatcherPriority.Background);
+        }
+    }
+
+    private void ApplyLiveSplitOnUiThread(AstroFrame? primary, AstroFrame? before, string? leftLabel, string? rightLabel)
+    {
+        _renderedFrame = primary;
+        _beforeFrame = before;
+        _renderedDetection = null;
+        _previewScale = 1.0;
+        _leftLabel = leftLabel ?? string.Empty;
+        _rightLabel = rightLabel ?? string.Empty;
+
+        if (primary is not null)
+        {
+            EnsureBitmapAndBlit(ref _bitmap, primary, 40, false);
+        }
+        if (before is not null)
+        {
+            EnsureBitmapAndBlit(ref _beforeBitmap, before, 40, false);
+        }
+        InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -106,6 +182,31 @@ public sealed class AstroViewerControl : Control
 
         var pt = e.GetPosition(this);
         var pointerPoint = e.GetCurrentPoint(this);
+
+        // Mode Live Stacking avec Split-Screen interactif
+        if (vm.IsWorkflowLiveStacking && _beforeFrame is not null && _beforeBitmap is not null)
+        {
+            if (pointerPoint.Properties.IsLeftButtonPressed && _lastImageDestRect.Contains(pt))
+            {
+                if (e.ClickCount == 2)
+                {
+                    _splitRatio = 0.5;
+                    InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+
+                _isDraggingSplit = true;
+                e.Pointer.Capture(this);
+                _splitRatio = Math.Clamp((pt.X - _lastImageDestRect.X) / _lastImageDestRect.Width, 0.02, 0.98);
+                InvalidateVisual();
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (!vm.IsFileWorkflowMode)
+            return;
 
         // Si la grille d'alignement est visible et qu'on n'est pas en mode pré-traitement seul :
         // clic gauche pour placer un AP, clic droit pour en retirer un
@@ -148,16 +249,35 @@ public sealed class AstroViewerControl : Control
     {
         base.OnPointerMoved(e);
 
+        var pt = e.GetPosition(this);
+
+        if (_isDraggingSplit && _lastImageDestRect.Width > 10)
+        {
+            _splitRatio = Math.Clamp((pt.X - _lastImageDestRect.X) / _lastImageDestRect.Width, 0.02, 0.98);
+            InvalidateVisual();
+            return;
+        }
+
         if (DataContext is MainWindowViewModel vm)
         {
-            Cursor = (!vm.IsWorkflowPreProcessingOnly && vm.IsAlignmentGridVisible)
-                ? new Cursor(StandardCursorType.Cross)
-                : Cursor.Default;
+            if (vm.IsWorkflowLiveStacking && _beforeFrame is not null && _beforeBitmap is not null && _lastImageDestRect.Contains(pt))
+            {
+                double splitX = _lastImageDestRect.X + _lastImageDestRect.Width * _splitRatio;
+                Cursor = Math.Abs(pt.X - splitX) <= 12
+                    ? new Cursor(StandardCursorType.SizeWestEast)
+                    : Cursor.Default;
+            }
+            else
+            {
+                Cursor = (vm.IsFileWorkflowMode && !vm.IsWorkflowPreProcessingOnly && vm.IsAlignmentGridVisible)
+                    ? new Cursor(StandardCursorType.Cross)
+                    : Cursor.Default;
+            }
         }
 
         if (_isDragging)
         {
-            UpdateTargetFromPointer(e.GetPosition(this));
+            UpdateTargetFromPointer(pt);
         }
     }
 
@@ -165,6 +285,18 @@ public sealed class AstroViewerControl : Control
     {
         base.OnPointerReleased(e);
         _isDragging = false;
+        if (_isDraggingSplit)
+        {
+            _isDraggingSplit = false;
+            e.Pointer.Capture(null);
+        }
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _isDragging = false;
+        _isDraggingSplit = false;
     }
 
     private void UpdateTargetFromPointer(Point pt)
@@ -198,15 +330,73 @@ public sealed class AstroViewerControl : Control
         var (destRect, displayScale, fullToScreenScale) = CalculateLayout(bounds, _renderedFrame.Width, _renderedFrame.Height);
         _lastImageDestRect = destRect;
 
+        if (vm.IsWorkflowLiveStacking && _beforeFrame is not null && _beforeBitmap is not null)
+        {
+            double splitX = destRect.X + destRect.Width * _splitRatio;
+            var leftRect = new Rect(destRect.X, destRect.Y, Math.Max(0, splitX - destRect.X), destRect.Height);
+            var rightRect = new Rect(splitX, destRect.Y, Math.Max(0, destRect.Right - splitX), destRect.Height);
+
+            using (context.PushClip(leftRect))
+            {
+                context.DrawImage(_beforeBitmap, new Rect(0, 0, _beforeBitmap.PixelSize.Width, _beforeBitmap.PixelSize.Height), destRect);
+            }
+            using (context.PushClip(rightRect))
+            {
+                context.DrawImage(_bitmap, new Rect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height), destRect);
+            }
+
+            context.DrawRectangle(null, FrameBorderPen, destRect);
+            DrawSplitDivider(context, destRect, splitX);
+            return;
+        }
+
         context.DrawImage(_bitmap, new Rect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height), destRect);
         context.DrawRectangle(null, FrameBorderPen, destRect);
 
         DrawOverlays(context, vm, destRect, displayScale, fullToScreenScale);
     }
 
+    private void DrawSplitDivider(DrawingContext context, Rect destRect, double splitX)
+    {
+        var haloPen = new Pen(new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)), 3.0);
+        var linePen = new Pen(new SolidColorBrush(Color.FromArgb(240, 56, 189, 248)), 1.6);
+        context.DrawLine(haloPen, new Point(splitX, destRect.Y), new Point(splitX, destRect.Bottom));
+        context.DrawLine(linePen, new Point(splitX, destRect.Y), new Point(splitX, destRect.Bottom));
+
+        double cy = destRect.Y + destRect.Height * 0.5;
+        var handleFill = new SolidColorBrush(Color.FromArgb(220, 15, 23, 42));
+        context.DrawEllipse(handleFill, linePen, new Point(splitX, cy), 13, 13);
+
+        var culture = Loc.IsEnglish ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo("fr-FR");
+        var arrows = new FormattedText("◀ ▶", culture, FlowDirection.LeftToRight, Typeface.Default, 10, Brushes.White);
+        context.DrawText(arrows, new Point(splitX - arrows.Width * 0.5, cy - arrows.Height * 0.5));
+
+        if (!string.IsNullOrEmpty(_leftLabel) && splitX - destRect.X > 60)
+        {
+            DrawSplitBadge(context, _leftLabel, destRect.X + 8, destRect.Y + 8, alignRight: false);
+        }
+        if (!string.IsNullOrEmpty(_rightLabel) && destRect.Right - splitX > 80)
+        {
+            DrawSplitBadge(context, _rightLabel, destRect.Right - 8, destRect.Y + 8, alignRight: true);
+        }
+    }
+
+    private static void DrawSplitBadge(DrawingContext context, string text, double anchorX, double y, bool alignRight)
+    {
+        var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 11, Brushes.White);
+        double w = ft.Width + 12;
+        double h = ft.Height + 6;
+        double x = alignRight ? anchorX - w : anchorX;
+        var bg = new SolidColorBrush(Color.FromArgb(190, 15, 23, 42));
+        var border = new Pen(new SolidColorBrush(Color.FromArgb(120, 148, 163, 184)), 1.0);
+        context.DrawRectangle(bg, border, new Rect(x, y, w, h), 4, 4);
+        context.DrawText(ft, new Point(x + 6, y + 3));
+    }
+
     private void DrawEmptyPlaceholder(DrawingContext context, Rect bounds)
     {
-        string prompt = Loc.Get("Viewer.NoVideoPrompt");
+        bool isLive = (DataContext as MainWindowViewModel)?.IsWorkflowLiveStacking == true;
+        string prompt = Loc.Get(isLive ? "LiveStacking.ViewerIdlePrompt" : "Viewer.NoVideoPrompt");
         var culture = Loc.IsEnglish ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo("fr-FR");
 
         var ft = new FormattedText(
@@ -465,15 +655,15 @@ public sealed class AstroViewerControl : Control
         context.DrawRectangle(null, CropPen, new Rect(cx - cw / 2, cy - ch / 2, cw, ch));
     }
 
-    private unsafe void EnsureBitmapAndBlit(AstroFrame frame, int threshold8Bit, bool highlightRed)
+    private unsafe void EnsureBitmapAndBlit(ref WriteableBitmap? targetBitmap, AstroFrame frame, int threshold8Bit, bool highlightRed)
     {
-        if (_bitmap is null || _bitmap.PixelSize.Width != frame.Width || _bitmap.PixelSize.Height != frame.Height)
+        if (targetBitmap is null || targetBitmap.PixelSize.Width != frame.Width || targetBitmap.PixelSize.Height != frame.Height)
         {
-            _bitmap?.Dispose();
-            _bitmap = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+            targetBitmap?.Dispose();
+            targetBitmap = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
         }
 
-        using var fb = _bitmap.Lock();
+        using var fb = targetBitmap.Lock();
         byte* ptr = (byte*)fb.Address;
         int stride = fb.RowBytes;
         int w = frame.Width;

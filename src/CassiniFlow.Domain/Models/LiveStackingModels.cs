@@ -1,7 +1,7 @@
 namespace CassiniFlow.Domain.Models;
 
 /// <summary>
-/// Informations descriptives d'une caméra astronomique détectée (physique USB ou simulateur).
+/// Informations descriptives d'une caméra astronomique détectée (physique USB, vidéo locale ou simulateur).
 /// </summary>
 public sealed record CameraDeviceInfo(
     string Id,
@@ -15,7 +15,75 @@ public sealed record CameraDeviceInfo(
     double PixelSizeMicrons,
     bool IsUsb3,
     bool IsCoolerCam,
-    bool IsSimulated = false);
+    bool IsSimulated = false,
+    bool IsLocalVideo = false);
+
+/// <summary>
+/// Mode de cadence de lecture pour la caméra virtuelle sur vidéo locale.
+/// </summary>
+public enum LocalVideoPlaybackMode
+{
+    NativeFps = 0,
+    CustomFps = 1,
+    MaxSpeed = 2
+}
+
+/// <summary>
+/// Surcharge manuelle du motif Bayer pour les vidéos locales brutes (ex: AVI RAW 8-bit).
+/// </summary>
+public enum LocalVideoBayerOverride
+{
+    Auto = 0,
+    Mono = 1,
+    Rggb = 2,
+    Bggr = 3,
+    Gbrg = 4,
+    Grbg = 5
+}
+
+/// <summary>
+/// État instantané de lecture de la caméra virtuelle sur vidéo locale.
+/// </summary>
+public sealed record LocalVideoPlaybackState(
+    string? FilePath,
+    bool IsLoaded,
+    int CurrentFrameIndex,
+    int TotalFrames,
+    double NativeFps,
+    double TargetFps,
+    LocalVideoPlaybackMode PlaybackMode,
+    bool Loop,
+    bool ResetStackOnLoop,
+    bool IsPaused,
+    LocalVideoBayerOverride BayerOverride,
+    int Width,
+    int Height,
+    int BitDepth,
+    bool IsColor,
+    long PauseRevision = 0);
+
+/// <summary>
+/// Mode d'affichage de la visionneuse pendant le Live Stacking (incluant les vues scindées Avant/Après).
+/// </summary>
+public enum LiveViewDisplayMode
+{
+    StackedProcessed = 0,
+    SplitRawLiveVsStacked = 1,
+    SplitRawStackVsProcessed = 2,
+    RawLive = 3,
+    RawStack = 4,
+    SplitRawLiveVsRawStack = 5
+}
+
+/// <summary>
+/// Sortie complète d'affichage temps réel (image principale, image de comparaison optionnelle pour le split-screen, télémétrie).
+/// </summary>
+public sealed record LiveDisplayOutput(
+    AstroFrame PrimaryFrame,
+    AstroFrame? ComparisonBeforeFrame,
+    string? LeftLabel,
+    string? RightLabel,
+    LiveStackingTelemetry Telemetry);
 
 /// <summary>
 /// Configuration du flux vidéo continu pour l'acquisition caméra haute cadence.
@@ -68,7 +136,10 @@ public sealed class LiveStackingOptions
     // 1. Buffer glissant & Accumulation
     public int RollingBufferSize { get; set; } = 200;
     public bool EnableQualityWeighting { get; set; } = true;
-    public bool NormalizeBackground { get; set; } = true;
+    public bool NormalizeBackground { get; set; } = false;
+    public bool EnableSigmaClipping { get; set; } = false;
+    public double SigmaThreshold { get; set; } = 3.0;
+    public int SigmaInitialFrames { get; set; } = 6;
 
     // 2. Alignement & Suivi Temps Réel
     public LiveAlignmentMethod AlignmentMethod { get; set; } = LiveAlignmentMethod.AutoHybrid;
@@ -76,20 +147,22 @@ public sealed class LiveStackingOptions
     public int ManualDetectionThreshold8Bit { get; set; } = 35;
     public int MinObjectSizePixels { get; set; } = 18;
     public int MaxDriftPixels { get; set; } = 120;
-    public bool RejectEdgeClippedFrames { get; set; } = true;
+    public bool RejectEdgeClippedFrames { get; set; } = false;
 
     // 3. Filtrage Qualité & Rejet Turbulence / Nuages
     public bool EnableQualityGate { get; set; } = true;
-    public double KeepBestPercent { get; set; } = 50.0;
+    public double KeepBestPercent { get; set; } = 30.0;
     public QualityAlgorithm QualityAlgorithm { get; set; } = QualityAlgorithm.GradientSharpness;
     public int NoiseRobust { get; set; } = 2;
     public bool EnableCloudBrightnessFilter { get; set; } = true;
     public int MaxBrightnessDropPercent { get; set; } = 35;
-    public bool RejectOverexposed { get; set; } = true;
-    public int MaxOverexposedPixels { get; set; } = 128;
+    public bool RejectOverexposed { get; set; } = false;
+    public int MaxOverexposedPixels { get; set; } = 512;
 
     // 4. Affichage & Post-Traitement Temps Réel Non-Destructif
+    public LiveViewDisplayMode ViewMode { get; set; } = LiveViewDisplayMode.SplitRawLiveVsStacked;
     public bool EnableLiveSharpening { get; set; } = true;
+    public LiveWaveletSettings Wavelets { get; set; } = LiveWaveletSettings.CreatePreset(LiveWaveletPreset.Planetary);
     public int SharpeningBlendPercent { get; set; } = 30;
     public double UnsharpRadius { get; set; } = 1.5;
     public double UnsharpAmount { get; set; } = 1.2;
@@ -108,6 +181,9 @@ public sealed class LiveStackingOptions
         RollingBufferSize = RollingBufferSize,
         EnableQualityWeighting = EnableQualityWeighting,
         NormalizeBackground = NormalizeBackground,
+        EnableSigmaClipping = EnableSigmaClipping,
+        SigmaThreshold = SigmaThreshold,
+        SigmaInitialFrames = SigmaInitialFrames,
         AlignmentMethod = AlignmentMethod,
         AutoDetectionThreshold = AutoDetectionThreshold,
         ManualDetectionThreshold8Bit = ManualDetectionThreshold8Bit,
@@ -122,7 +198,9 @@ public sealed class LiveStackingOptions
         MaxBrightnessDropPercent = MaxBrightnessDropPercent,
         RejectOverexposed = RejectOverexposed,
         MaxOverexposedPixels = MaxOverexposedPixels,
+        ViewMode = ViewMode,
         EnableLiveSharpening = EnableLiveSharpening,
+        Wavelets = Wavelets.Clone(),
         SharpeningBlendPercent = SharpeningBlendPercent,
         UnsharpRadius = UnsharpRadius,
         UnsharpAmount = UnsharpAmount,
@@ -159,7 +237,9 @@ public sealed record LiveStackingTelemetry(
     bool IsRecordingSer,
     int RecordedSerFrames,
     string ActiveAlignmentMode,
-    string? LastRejectReason = null);
+    string? LastRejectReason = null,
+    int DroppedFrames = 0,
+    LocalVideoPlaybackState? LocalVideoState = null);
 
 /// <summary>
 /// Résultat de la prise d'un instantané (Snapshot) pendant le Live Stacking.
@@ -169,4 +249,5 @@ public sealed record LiveSnapshotResult(
     string RawFitsOrTiffPath,
     string SharpenedPngPath,
     int StackedFrameCount,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    string? Sharpened16BitPath = null);

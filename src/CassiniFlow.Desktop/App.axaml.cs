@@ -13,6 +13,7 @@ using CassiniFlow.Domain.Ports.Inbound;
 using CassiniFlow.Domain.Ports.Outbound;
 using CassiniFlow.Domain.Services;
 using CassiniFlow.Infrastructure.Adapters;
+using CassiniFlow.Infrastructure.Factories;
 using CassiniFlow.Infrastructure.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -77,10 +78,44 @@ public partial class App : Avalonia.Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow
+            var vm = Services.GetRequiredService<MainWindowViewModel>();
+            string? liveVideoArg = null;
+            bool liveAutoStart = false;
+            var args = desktop.Args ?? [];
+            for (int i = 0; i < args.Length; i++)
             {
-                DataContext = Services.GetRequiredService<MainWindowViewModel>()
+                if (string.Equals(args[i], "--live-video", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    liveVideoArg = args[++i];
+                }
+                else if (string.Equals(args[i], "--live-autostart", StringComparison.OrdinalIgnoreCase))
+                {
+                    liveAutoStart = true;
+                }
+            }
+
+            var mainWindow = new MainWindow
+            {
+                DataContext = vm
             };
+
+            if (!string.IsNullOrWhiteSpace(liveVideoArg))
+            {
+                mainWindow.Opened += (_, _) =>
+                {
+                    if (vm.IsTutorialActive)
+                    {
+                        vm.IsTutorialActive = false;
+                    }
+                    vm.WorkflowMode = Domain.Models.StackingWorkflowMode.LiveStacking;
+                    if (vm.LoadLiveVideoFile(liveVideoArg) && liveAutoStart && !vm.IsLiveStackingActive)
+                    {
+                        vm.ToggleStartLiveStacking();
+                    }
+                };
+            }
+
+            desktop.MainWindow = mainWindow;
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -98,8 +133,15 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IQualityTimelineScanner, QualityTimelineScanner>();
         services.AddSingleton<IQualityTimelineUseCase, QualityTimelineUseCase>();
         services.AddSingleton<IProfileSerializer, ProfileSerializer>();
-        services.AddSingleton<ICameraDriver, ZwoAsiCameraDriver>();
-        services.AddSingleton<ILiveStackingUseCase, LiveStackingSessionService>();
+        services.AddSingleton<IMediaReaderFactory, MediaReaderFactory>();
+        services.AddSingleton<ISurfaceCorrelator, OpenCvSurfaceCorrelator>();
+        services.AddSingleton<ILiveSnapshotExporter, LiveSnapshotExporterAdapter>();
+        services.AddSingleton<ISerRecorderFactory, SerRecorderFactoryAdapter>();
+        services.AddSingleton<ICameraProvider, ZwoAsiHardwareCameraDriver>();
+        services.AddSingleton<ICameraProvider, LocalVideoCameraDriver>();
+        services.AddSingleton<ICameraProvider, SyntheticCameraDriver>();
+        services.AddSingleton<ICameraDriver, CompositeCameraDriver>();
+        services.AddSingleton<ILiveStackingUseCase, LiveStackingSessionUseCase>();
 
         services.AddTransient<TutorialViewModel>();
         services.AddTransient<AlignmentOptionsViewModel>();

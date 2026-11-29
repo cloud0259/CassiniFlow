@@ -43,21 +43,49 @@ internal static unsafe class ZwoAsiNative
         }
 
         string baseDir = AppContext.BaseDirectory;
-        string[] candidates = OperatingSystem.IsWindows()
-            ? [
+        string? envSdkPath = Environment.GetEnvironmentVariable("CASSINIFLOW_ZWO_SDK_PATH");
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(envSdkPath))
+        {
+            candidates.Add(envSdkPath);
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            candidates.AddRange([
                 Path.Combine(baseDir, "ASICamera2.dll"),
                 Path.Combine(baseDir, "x64", "ASICamera2.dll"),
+                Path.Combine(baseDir, "runtimes", "win-x64", "native", "ASICamera2.dll"),
                 @"C:\Program Files\ZWO Design\ASIStudio\ASICamera2.dll",
                 @"C:\Program Files\ASICap\ASICamera2.dll",
                 @"C:\Program Files (x86)\ZWO Design\ASIStudio\ASICamera2.dll",
                 "ASICamera2.dll"
-              ]
-            : [
+            ]);
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            candidates.AddRange([
+                Path.Combine(baseDir, "libASICamera2.dylib"),
+                Path.Combine(baseDir, "runtimes", "osx-arm64", "native", "libASICamera2.dylib"),
+                Path.Combine(baseDir, "runtimes", "osx-x64", "native", "libASICamera2.dylib"),
+                "/usr/local/lib/libASICamera2.dylib",
+                "/opt/homebrew/lib/libASICamera2.dylib",
+                "libASICamera2.dylib"
+            ]);
+        }
+        else
+        {
+            candidates.AddRange([
                 Path.Combine(baseDir, "libASICamera2.so"),
+                Path.Combine(baseDir, "runtimes", "linux-x64", "native", "libASICamera2.so"),
+                Path.Combine(baseDir, "runtimes", "linux-arm64", "native", "libASICamera2.so"),
                 "/usr/local/lib/libASICamera2.so",
+                "/usr/lib/x86_64-linux-gnu/libASICamera2.so",
+                "/usr/lib/aarch64-linux-gnu/libASICamera2.so",
                 "/usr/lib/libASICamera2.so",
                 "libASICamera2.so"
-              ];
+            ]);
+        }
 
         foreach (string candidate in candidates)
         {
@@ -160,6 +188,26 @@ internal static unsafe class ZwoAsiNative
             }
         }
     }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 8)]
+    public struct ASI_CONTROL_CAPS
+    {
+        public fixed byte Name[64];
+        public fixed byte Description[128];
+        public CLong MaxValue;
+        public CLong MinValue;
+        public CLong DefaultValue;
+        public int IsAutoSupported;
+        public int IsWritable;
+        public ASI_CONTROL_TYPE ControlType;
+        public fixed byte Unused[32];
+    }
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern ASI_ERROR_CODE ASIGetNumOfControls(int iCameraID, out int piNumberOfControls);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern ASI_ERROR_CODE ASIGetControlCaps(int iCameraID, int iControlIndex, out ASI_CONTROL_CAPS pControlCaps);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int ASIGetNumOfConnectedCameras();

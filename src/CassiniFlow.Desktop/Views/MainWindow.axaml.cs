@@ -29,6 +29,13 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
 
         Loaded += (_, _) => UpdateMenuCheckStates();
+        Closing += (_, _) =>
+        {
+            if (DataContext is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        };
         Opened += (_, _) =>
         {
             ApplyLanguage();
@@ -62,6 +69,7 @@ public partial class MainWindow : Window
                 vm.RequestExportSettings += () => OnExportSettingsClick(null, null!);
                 vm.RequestOpenFrameComparator += OpenFrameComparatorDialog;
                 vm.RequestSelectLiveOutputFolder += OnSelectLiveOutputFolderClick;
+                vm.RequestSelectLiveVideoFile += OnSelectLiveVideoFileClick;
             }
         };
 
@@ -254,6 +262,12 @@ public partial class MainWindow : Window
 
         if (localPaths.Count > 0)
         {
+            if (vm.IsWorkflowLiveStacking)
+            {
+                vm.LoadLiveVideoFile(localPaths[0]);
+                return;
+            }
+
             switch (vm.SelectedSourceFileTabIndex)
             {
                 case 1:
@@ -382,6 +396,34 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(path))
             {
                 vm.LiveOutputDirectory = path;
+            }
+        }
+    }
+
+    private async void OnSelectLiveVideoFileClick()
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Loc.Get("LiveStacking.SelectVideoDialogTitle"),
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(Loc.Get("Dialogs.FilterVideosAndImages"))
+                {
+                    Patterns = ["*.ser", "*.avi", "*.mp4", "*.mov", "*.mkv", "*.wmv", "*.webm"]
+                },
+                FilePickerFileTypes.All
+            ]
+        });
+
+        if (files.Count > 0)
+        {
+            string? path = files[0].TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                vm.LoadLiveVideoFile(path);
             }
         }
     }

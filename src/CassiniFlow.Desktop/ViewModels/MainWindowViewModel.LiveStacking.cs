@@ -11,15 +11,183 @@ namespace CassiniFlow.Desktop.ViewModels;
 public partial class MainWindowViewModel
 {
     private ILiveStackingUseCase? _liveStackingUseCase;
+    private LiveDisplayOutput? _pendingLiveRender;
+    private int _liveRenderScheduled;
+    private int _cameraControlsPushPending;
+    private bool _updatingVideoProgressFromTelemetry;
+    private bool _updatingPauseFromTelemetry;
+    private long _expectedPauseRevision;
 
     public ObservableCollection<CameraDeviceInfo> AvailableCameras { get; } = [];
 
-    [ObservableProperty] private CameraDeviceInfo? _selectedCamera;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSelectedCameraLocalVideo))]
+    [NotifyPropertyChangedFor(nameof(IsSelectedCameraHardware))]
+    private CameraDeviceInfo? _selectedCamera;
     [ObservableProperty] private bool _showSimulatedCameras = true;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectCameraButtonText))]
     [NotifyPropertyChangedFor(nameof(CanStartLiveStacking))]
     private bool _isLiveCameraConnected;
+
+    public bool IsSelectedCameraLocalVideo => SelectedCamera?.IsLocalVideo == true;
+    public bool IsSelectedCameraHardware => SelectedCamera is { IsSimulated: false, IsLocalVideo: false };
+
+    // 0. Contrôles Source Vidéo Locale (façon SharpCap Test Camera)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveVideoFileName))]
+    private string _liveVideoFilePath = string.Empty;
+
+    public string LiveVideoFileName => string.IsNullOrWhiteSpace(LiveVideoFilePath)
+        ? Loc.Get("LiveStacking.NoVideoSelected")
+        : Path.GetFileName(LiveVideoFilePath);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveVideoProgressText))]
+    private int _liveVideoCurrentFrame;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveVideoProgressText))]
+    [NotifyPropertyChangedFor(nameof(LiveVideoMaxFrameIndex))]
+    private int _liveVideoTotalFrames;
+
+    public int LiveVideoMaxFrameIndex => Math.Max(0, LiveVideoTotalFrames - 1);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveVideoPauseButtonText))]
+    private bool _liveVideoIsPaused;
+
+    [ObservableProperty] private bool _liveVideoLoop = true;
+    [ObservableProperty] private bool _liveVideoResetStackOnLoop;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLiveVideoCustomFpsMode))]
+    private int _liveVideoSpeedModeIndex; // 0: Native, 1: Custom, 2: Max
+
+    [ObservableProperty] private int _liveVideoCustomFps = 30;
+    [ObservableProperty] private int _liveVideoBayerOverrideIndex; // 0: Auto, 1: Mono, 2: RGGB, 3: BGGR, 4: GBRG, 5: GRBG
+
+    public bool IsLiveVideoCustomFpsMode => LiveVideoSpeedModeIndex == 1;
+    public string LiveVideoPauseButtonText => LiveVideoIsPaused
+        ? Loc.Get("LiveStacking.VideoResume")
+        : Loc.Get("LiveStacking.VideoPause");
+    public string LiveVideoProgressText => LiveVideoTotalFrames > 0
+        ? Loc.Format("LiveStacking.VideoProgress", Math.Clamp(LiveVideoCurrentFrame, 0, LiveVideoTotalFrames), LiveVideoTotalFrames)
+        : "—";
+
+    public event Action? RequestSelectLiveVideoFile;
+
+    [RelayCommand]
+    public void BrowseLiveVideoFile() => RequestSelectLiveVideoFile?.Invoke();
+
+    [RelayCommand]
+    public void ToggleLiveVideoPause()
+    {
+        LiveVideoIsPaused = !LiveVideoIsPaused;
+    }
+
+    public bool LoadLiveVideoFile(string filePath)
+    {
+        if (_liveStackingUseCase is null || string.IsNullOrWhiteSpace(filePath)) return false;
+
+        // Sélectionner automatiquement la caméra vidéo locale si elle n'est pas active
+        if (!IsSelectedCameraLocalVideo)
+        {
+            if (IsLiveStackingActive)
+            {
+                _liveStackingUseCase.StopSession();
+                IsLiveStackingActive = false;
+            }
+            if (IsLiveCameraConnected)
+            {
+                _liveStackingUseCase.DisconnectCamera();
+                IsLiveCameraConnected = false;
+            }
+
+            var localCam = AvailableCameras.FirstOrDefault(c => c.IsLocalVideo);
+            if (localCam is null)
+            {
+                RefreshLiveCameras();
+                localCam = AvailableCameras.FirstOrDefault(c => c.IsLocalVideo);
+            }
+            if (localCam is not null)
+            {
+                SelectedCamera = localCam;
+            }
+        }
+
+        var lvc = _liveStackingUseCase.LocalVideoControl;
+        if (lvc is null) return false;
+
+        if (!lvc.LoadVideoFile(filePath, out string? error))
+        {
+            ShowError(new InvalidOperationException(error ?? "Unable to load video file."));
+            return false;
+        }
+
+        var state = lvc.GetPlaybackState();
+        LiveVideoFilePath = filePath;
+        LiveVideoCurrentFrame = 0;
+        LiveVideoTotalFrames = state.TotalFrames;
+        _updatingPauseFromTelemetry = true;
+        try { LiveVideoIsPaused = false; }
+        finally { _updatingPauseFromTelemetry = false; }
+        LiveVideoBayerOverrideIndex = 0; // Auto-détection Bayer pour chaque nouveau fichier
+        lvc.SetPaused(false);
+        _expectedPauseRevision = lvc.GetPlaybackState().PauseRevision;
+        lvc.SetLoop(LiveVideoLoop, LiveVideoResetStackOnLoop);
+        lvc.SetPlaybackSpeed((LocalVideoPlaybackMode)LiveVideoSpeedModeIndex, LiveVideoCustomFps);
+        lvc.SetBayerOverride(LocalVideoBayerOverride.Auto);
+
+        if (IsLiveStackingActive)
+        {
+            _liveStackingUseCase.ResetStack();
+        }
+        else if (!IsLiveCameraConnected && SelectedCamera is { IsLocalVideo: true })
+        {
+            ToggleConnectCamera();
+        }
+
+        ViewerStatusText = $"{Path.GetFileName(filePath)} ({state.Width}×{state.Height}, {state.TotalFrames} frames)";
+        return true;
+    }
+
+    partial void OnLiveVideoIsPausedChanged(bool value)
+    {
+        if (_updatingPauseFromTelemetry) return;
+        if (_liveStackingUseCase?.LocalVideoControl is { } lvc)
+        {
+            lvc.SetPaused(value);
+            _expectedPauseRevision = lvc.GetPlaybackState().PauseRevision;
+        }
+    }
+    partial void OnLiveVideoLoopChanged(bool value) => _liveStackingUseCase?.LocalVideoControl?.SetLoop(value, LiveVideoResetStackOnLoop);
+    partial void OnLiveVideoResetStackOnLoopChanged(bool value) => _liveStackingUseCase?.LocalVideoControl?.SetLoop(LiveVideoLoop, value);
+    partial void OnLiveVideoSpeedModeIndexChanged(int value) => _liveStackingUseCase?.LocalVideoControl?.SetPlaybackSpeed((LocalVideoPlaybackMode)value, LiveVideoCustomFps);
+    partial void OnLiveVideoCustomFpsChanged(int value) => _liveStackingUseCase?.LocalVideoControl?.SetPlaybackSpeed((LocalVideoPlaybackMode)LiveVideoSpeedModeIndex, value);
+    partial void OnLiveVideoBayerOverrideIndexChanged(int value) => _liveStackingUseCase?.LocalVideoControl?.SetBayerOverride((LocalVideoBayerOverride)value);
+
+    partial void OnLiveVideoCurrentFrameChanged(int value)
+    {
+        if (!_updatingVideoProgressFromTelemetry)
+        {
+            SeekLiveVideoFrame(value);
+        }
+    }
+
+    public void SeekLiveVideoFrame(int frameIndex)
+    {
+        _liveStackingUseCase?.LocalVideoControl?.SeekFrame(frameIndex);
+    }
+
+    [RelayCommand]
+    public void RewindLiveVideo() => _liveStackingUseCase?.LocalVideoControl?.Rewind();
+
+    [RelayCommand]
+    public void StepBackLiveVideo() => _liveStackingUseCase?.LocalVideoControl?.StepFrame(-1);
+
+    [RelayCommand]
+    public void StepForwardLiveVideo() => _liveStackingUseCase?.LocalVideoControl?.StepFrame(1);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StartStopLiveStackingButtonText))]
@@ -47,30 +215,115 @@ public partial class MainWindowViewModel
     // 2. Paramètres du Buffer Glissant Top-K & Alignement
     [ObservableProperty] private int _liveRollingBufferSize = 200;
     [ObservableProperty] private bool _liveQualityWeighting = true;
-    [ObservableProperty] private bool _liveNormalizeBackground = true;
+    [ObservableProperty] private bool _liveNormalizeBackground;
+    [ObservableProperty] private bool _liveEnableSigmaClipping;
+    [ObservableProperty] private double _liveSigmaThreshold = 3.0;
     [ObservableProperty] private int _liveSelectedAlignmentMethodIndex = 0; // 0: AutoHybrid, 1: PlanetCog, 2: Surface
     [ObservableProperty] private int _liveMaxDriftPixels = 120;
-    [ObservableProperty] private bool _liveRejectClipped = true;
+    [ObservableProperty] private bool _liveRejectClipped;
 
     // 3. Filtrage Qualité & Rejet Turbulence / Nuages
     [ObservableProperty] private bool _liveEnableQualityGate = true;
-    [ObservableProperty] private int _liveKeepBestPercent = 50;
+    [ObservableProperty] private int _liveKeepBestPercent = 30;
     [ObservableProperty] private bool _liveEnableCloudFilter = true;
     [ObservableProperty] private int _liveMaxBrightnessDropPercent = 35;
+    [ObservableProperty] private bool _liveRejectOverexposed;
 
-    // 4. Accentuation en Direct (Toggleable) & ADC Numérique
+    // 4. Ondelettes en Direct (À Trous B3-spline 6 couches) & ADC Numérique
+    private bool _suppressLiveOptionsPush;
+
+    [ObservableProperty] private int _liveSelectedViewModeIndex = (int)LiveViewDisplayMode.SplitRawLiveVsStacked;
     [ObservableProperty] private bool _liveEnableSharpening = true;
+    [ObservableProperty] private int _liveWaveletSelectedPresetIndex = (int)LiveWaveletPreset.Planetary;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveWaveletL1Text))]
+    private double _liveWaveletL1 = 2.5;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveWaveletL2Text))]
+    private double _liveWaveletL2 = 4.5;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveWaveletL3Text))]
+    private double _liveWaveletL3 = 3.5;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveWaveletL4Text))]
+    private double _liveWaveletL4 = 2.0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveWaveletL5Text))]
+    private double _liveWaveletL5 = 1.2;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveWaveletL6Text))]
+    private double _liveWaveletL6 = 1.0;
+
+    [ObservableProperty] private int _liveWaveletFineDenoisePercent = 25;
+    [ObservableProperty] private int _liveWaveletChromaDenoisePercent = 35;
+    [ObservableProperty] private double _liveWaveletSaturation = 1.0;
+    [ObservableProperty] private bool _liveWaveletLinked;
+    [ObservableProperty] private bool _liveWaveletLuminanceOnly = true;
+    [ObservableProperty] private bool _liveWaveletBypassCompare;
+
+    public string LiveWaveletL1Text => $"{LiveWaveletL1:0.0}×";
+    public string LiveWaveletL2Text => $"{LiveWaveletL2:0.0}×";
+    public string LiveWaveletL3Text => $"{LiveWaveletL3:0.0}×";
+    public string LiveWaveletL4Text => $"{LiveWaveletL4:0.0}×";
+    public string LiveWaveletL5Text => $"{LiveWaveletL5:0.0}×";
+    public string LiveWaveletL6Text => $"{LiveWaveletL6:0.0}×";
+
     [ObservableProperty] private int _liveSharpeningBlendPercent = 30;
     [ObservableProperty] private double _liveUnsharpRadius = 1.5;
     [ObservableProperty] private double _liveUnsharpAmount = 1.2;
     [ObservableProperty] private bool _liveEnableDigitalAdc = true;
     [ObservableProperty] private bool _liveAutoDigitalAdc = true;
     [ObservableProperty] private double _liveDisplayGamma = 1.0;
+    [ObservableProperty] private int _liveDisplayBlackPoint;
+    [ObservableProperty] private int _liveDisplayWhitePoint = 255;
+
+    [RelayCommand]
+    public void ResetLiveWavelets()
+    {
+        ApplyWaveletPreset(LiveWaveletPreset.Neutral);
+    }
+
+    [RelayCommand]
+    public void ToggleLiveWaveletCompare()
+    {
+        LiveWaveletBypassCompare = !LiveWaveletBypassCompare;
+    }
+
+    private void ApplyWaveletPreset(LiveWaveletPreset preset)
+    {
+        var cfg = LiveWaveletSettings.CreatePreset(preset);
+        _suppressLiveOptionsPush = true;
+        try
+        {
+            LiveWaveletSelectedPresetIndex = (int)preset;
+            LiveWaveletL1 = cfg.Layers[0].Sharpen;
+            LiveWaveletL2 = cfg.Layers[1].Sharpen;
+            LiveWaveletL3 = cfg.Layers[2].Sharpen;
+            LiveWaveletL4 = cfg.Layers[3].Sharpen;
+            LiveWaveletL5 = cfg.Layers[4].Sharpen;
+            LiveWaveletL6 = cfg.Layers[5].Sharpen;
+            LiveWaveletFineDenoisePercent = (int)Math.Round(cfg.FineDenoise * 100.0);
+            LiveWaveletChromaDenoisePercent = (int)Math.Round(cfg.ChromaDenoise * 100.0);
+            LiveWaveletSaturation = cfg.Saturation;
+        }
+        finally
+        {
+            _suppressLiveOptionsPush = false;
+        }
+        PushLiveStackingOptionsToEngine();
+    }
 
     // 5. Enregistrement & Instantanés (Snapshots & SER)
     [ObservableProperty] private string _liveOutputDirectory = string.Empty;
     [ObservableProperty] private string _liveFilePrefix = "Jupiter_Live";
     [ObservableProperty] private int _liveSelectedSnapshotFormatIndex = 0; // 0: FITS 16-bit, 1: TIFF 16-bit
+    [ObservableProperty] private bool _liveExportSharpened16BitTiff;
 
     public event Action? RequestSelectLiveOutputFolder;
 
@@ -115,9 +368,20 @@ public partial class MainWindowViewModel
         _liveStackingUseCase = liveStackingUseCase;
         if (_liveStackingUseCase is not null)
         {
-            _liveStackingUseCase.FrameStacked += OnLiveFrameStacked;
+            _liveStackingUseCase.DisplayUpdated += OnLiveDisplayUpdated;
+            _liveStackingUseCase.SessionError += OnLiveSessionError;
             RefreshLiveCameras();
         }
+    }
+
+    private void OnLiveSessionError(string message)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsLiveStackingActive = false;
+            IsLiveRecordingSer = false;
+            ShowError(new InvalidOperationException(message));
+        });
     }
 
     partial void OnShowSimulatedCamerasChanged(bool value)
@@ -170,11 +434,18 @@ public partial class MainWindowViewModel
             RefreshLiveCameras();
         }
 
-        if (SelectedCamera is { } cam && _liveStackingUseCase.ConnectCamera(cam.Id))
+        if (SelectedCamera is { } cam)
         {
-            IsLiveCameraConnected = true;
-            ViewerTitle = cam.Name;
-            ViewerStatusText = Loc.Format("LiveStacking.StatusConnected", cam.Name);
+            if (_liveStackingUseCase.ConnectCamera(cam.Id))
+            {
+                IsLiveCameraConnected = true;
+                ViewerTitle = cam.Name;
+                ViewerStatusText = Loc.Format("LiveStacking.StatusConnected", cam.Name);
+            }
+            else
+            {
+                ShowError(new InvalidOperationException(Loc.Format("LiveStacking.StatusConnectFailed", cam.Name)));
+            }
         }
     }
 
@@ -211,17 +482,20 @@ public partial class MainWindowViewModel
     }
 
     [RelayCommand]
-    public void TakeLiveSnapshot()
+    public async Task TakeLiveSnapshot()
     {
         if (_liveStackingUseCase is null) return;
 
         string outDir = GetEffectiveLiveOutputDirectory();
         bool preferFits = LiveSelectedSnapshotFormatIndex == 0;
-        var res = _liveStackingUseCase.TakeSnapshot(outDir, LiveFilePrefix, preferFits);
+        bool exportSharpened16Bit = LiveExportSharpened16BitTiff;
+        var res = await Task.Run(() => _liveStackingUseCase.TakeSnapshot(outDir, LiveFilePrefix, preferFits, exportSharpened16Bit));
 
         if (res.Success)
         {
-            string fileName = Path.GetFileName(res.RawFitsOrTiffPath);
+            string fileName = string.IsNullOrEmpty(res.Sharpened16BitPath)
+                ? Path.GetFileName(res.RawFitsOrTiffPath)
+                : $"{Path.GetFileName(res.RawFitsOrTiffPath)} + {Path.GetFileName(res.Sharpened16BitPath)}";
             ViewerStatusText = Loc.Format("LiveStacking.SnapshotSaved", fileName);
             ConsoleLogText += $"{Environment.NewLine}{ViewerStatusText}";
         }
@@ -291,7 +565,7 @@ public partial class MainWindowViewModel
             1 => (640, 480),
             2 => (800, 600),
             3 => (1024, 768),
-            _ => (1280, 960)
+            _ => (SelectedCamera?.MaxWidth ?? 1280, SelectedCamera?.MaxHeight ?? 960)
         };
 
         return new CameraStreamConfig
@@ -317,6 +591,8 @@ public partial class MainWindowViewModel
             RollingBufferSize = Math.Clamp(LiveRollingBufferSize, 5, 1000),
             EnableQualityWeighting = LiveQualityWeighting,
             NormalizeBackground = LiveNormalizeBackground,
+            EnableSigmaClipping = LiveEnableSigmaClipping,
+            SigmaThreshold = Math.Clamp(LiveSigmaThreshold, 1.5, 8.0),
             AlignmentMethod = LiveSelectedAlignmentMethodIndex switch
             {
                 1 => LiveAlignmentMethod.PlanetCog,
@@ -329,29 +605,101 @@ public partial class MainWindowViewModel
             KeepBestPercent = Math.Clamp(LiveKeepBestPercent, 5, 100),
             EnableCloudBrightnessFilter = LiveEnableCloudFilter,
             MaxBrightnessDropPercent = Math.Clamp(LiveMaxBrightnessDropPercent, 5, 95),
+            RejectOverexposed = LiveRejectOverexposed,
+            ViewMode = (LiveViewDisplayMode)Math.Clamp(LiveSelectedViewModeIndex, 0, 5),
             EnableLiveSharpening = LiveEnableSharpening,
+            Wavelets = new LiveWaveletSettings
+            {
+                Enabled = LiveEnableSharpening,
+                BypassForCompare = LiveWaveletBypassCompare,
+                LinkedWavelets = LiveWaveletLinked,
+                LuminanceOnly = LiveWaveletLuminanceOnly,
+                FineDenoise = Math.Clamp(LiveWaveletFineDenoisePercent / 100.0, 0.0, 1.0),
+                ChromaDenoise = Math.Clamp(LiveWaveletChromaDenoisePercent / 100.0, 0.0, 1.0),
+                Saturation = Math.Clamp(LiveWaveletSaturation, 0.2, 2.5),
+                Preset = (LiveWaveletPreset)Math.Clamp(LiveWaveletSelectedPresetIndex, 0, 5),
+                Layers =
+                [
+                    new() { Sharpen = Math.Clamp(LiveWaveletL1, 0.0, 12.0) },
+                    new() { Sharpen = Math.Clamp(LiveWaveletL2, 0.0, 12.0) },
+                    new() { Sharpen = Math.Clamp(LiveWaveletL3, 0.0, 12.0) },
+                    new() { Sharpen = Math.Clamp(LiveWaveletL4, 0.0, 12.0) },
+                    new() { Sharpen = Math.Clamp(LiveWaveletL5, 0.0, 12.0) },
+                    new() { Sharpen = Math.Clamp(LiveWaveletL6, 0.0, 12.0) }
+                ]
+            },
             SharpeningBlendPercent = Math.Clamp(LiveSharpeningBlendPercent, 0, 100),
             UnsharpRadius = Math.Clamp(LiveUnsharpRadius, 0.5, 4.0),
             UnsharpAmount = Math.Clamp(LiveUnsharpAmount, 0.0, 4.0),
             EnableDigitalAdc = LiveEnableDigitalAdc,
             AutoDigitalAdc = LiveAutoDigitalAdc,
-            DisplayGamma = Math.Clamp(LiveDisplayGamma, 0.2, 3.0)
+            DisplayGamma = Math.Clamp(LiveDisplayGamma, 0.2, 3.0),
+            DisplayBlackPoint8Bit = Math.Clamp(LiveDisplayBlackPoint, 0, 240),
+            DisplayWhitePoint8Bit = Math.Clamp(LiveDisplayWhitePoint, Math.Max(15, LiveDisplayBlackPoint + 5), 255)
         };
     }
 
     private void PushLiveStackingOptionsToEngine()
     {
+        if (_suppressLiveOptionsPush) return;
         _liveStackingUseCase?.UpdateStackingOptions(BuildLiveStackingOptions());
     }
 
+    partial void OnLiveWaveletSelectedPresetIndexChanged(int value)
+    {
+        if (_suppressLiveOptionsPush) return;
+        if (value >= 0 && value < (int)LiveWaveletPreset.Custom)
+        {
+            ApplyWaveletPreset((LiveWaveletPreset)value);
+        }
+    }
+
+    private void OnWaveletLayerSliderChanged()
+    {
+        if (!_suppressLiveOptionsPush && LiveWaveletSelectedPresetIndex != (int)LiveWaveletPreset.Custom)
+        {
+            _suppressLiveOptionsPush = true;
+            LiveWaveletSelectedPresetIndex = (int)LiveWaveletPreset.Custom;
+            _suppressLiveOptionsPush = false;
+        }
+        PushLiveStackingOptionsToEngine();
+    }
+
+    partial void OnLiveWaveletL1Changed(double value) => OnWaveletLayerSliderChanged();
+    partial void OnLiveWaveletL2Changed(double value) => OnWaveletLayerSliderChanged();
+    partial void OnLiveWaveletL3Changed(double value) => OnWaveletLayerSliderChanged();
+    partial void OnLiveWaveletL4Changed(double value) => OnWaveletLayerSliderChanged();
+    partial void OnLiveWaveletL5Changed(double value) => OnWaveletLayerSliderChanged();
+    partial void OnLiveWaveletL6Changed(double value) => OnWaveletLayerSliderChanged();
+    partial void OnLiveWaveletFineDenoisePercentChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWaveletChromaDenoisePercentChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWaveletSaturationChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWaveletLinkedChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWaveletLuminanceOnlyChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveWaveletBypassCompareChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveSelectedViewModeIndexChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveEnableSigmaClippingChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveSigmaThresholdChanged(double value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveRejectOverexposedChanged(bool value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveDisplayBlackPointChanged(int value) => PushLiveStackingOptionsToEngine();
+    partial void OnLiveDisplayWhitePointChanged(int value) => PushLiveStackingOptionsToEngine();
+
     private void PushLiveCameraControlsToDriver()
     {
-        _liveStackingUseCase?.UpdateCameraControls(
-            LiveExposureMs,
-            LiveGain,
-            LiveOffset,
-            LiveWhiteBalanceR,
-            LiveWhiteBalanceB);
+        if (_liveStackingUseCase is null) return;
+        if (Interlocked.Exchange(ref _cameraControlsPushPending, 1) == 1) return;
+
+        Task.Run(async () =>
+        {
+            await Task.Delay(35).ConfigureAwait(false);
+            Interlocked.Exchange(ref _cameraControlsPushPending, 0);
+            _liveStackingUseCase?.UpdateCameraControls(
+                LiveExposureMs,
+                LiveGain,
+                LiveOffset,
+                LiveWhiteBalanceR,
+                LiveWhiteBalanceB);
+        });
     }
 
     partial void OnLiveExposureMsChanged(double value) => PushLiveCameraControlsToDriver();
@@ -378,25 +726,85 @@ public partial class MainWindowViewModel
     partial void OnLiveAutoDigitalAdcChanged(bool value) => PushLiveStackingOptionsToEngine();
     partial void OnLiveDisplayGammaChanged(double value) => PushLiveStackingOptionsToEngine();
 
-    private void OnLiveFrameStacked(AstroFrame displayFrame, LiveStackingTelemetry telemetry)
+    private void OnLiveDisplayUpdated(LiveDisplayOutput output)
     {
+        // Coalescing atomique mono-slot : si l'UI n'a pas encore consommé l'image précédente, on la remplace sans empiler
+        Interlocked.Exchange(ref _pendingLiveRender, output);
+        if (Interlocked.Exchange(ref _liveRenderScheduled, 1) == 1)
+        {
+            return;
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
-            if (!IsWorkflowLiveStacking) return;
+            Interlocked.Exchange(ref _liveRenderScheduled, 0);
+            var latest = Interlocked.Exchange(ref _pendingLiveRender, null);
+            if (latest is null || !IsWorkflowLiveStacking) return;
 
-            FrameDimensionsText = $"{displayFrame.Width}×{displayFrame.Height} ({(displayFrame.Channels == 3 ? "RGB" : "Mono")})";
-            LiveHudCaptureFpsText = Loc.Format("LiveStacking.HudCaptureFps", telemetry.CaptureFps);
-            LiveHudStackFpsText = Loc.Format("LiveStacking.HudStackFps", telemetry.StackingFps);
-            LiveHudBufferText = Loc.Format("LiveStacking.HudBuffer", telemetry.CurrentBufferCount, telemetry.MaxBufferCapacity);
-            int totalRejected = telemetry.FramesRejectedQuality + telemetry.FramesRejectedDriftOrCloud;
-            LiveHudAcceptedRejectedText = Loc.Format("LiveStacking.HudAcceptedRejected", telemetry.FramesAccepted, totalRejected);
-            LiveHudSeeingText = Loc.Format("LiveStacking.HudSeeing", telemetry.CurrentQualityScore, telemetry.BestQualityScore);
-            LiveHudSensorTempText = Loc.Format("LiveStacking.HudSensorTemp", telemetry.SensorTemperatureC);
+            var frame = latest.PrimaryFrame;
+            var tel = latest.Telemetry;
 
-            IsLiveRecordingSer = telemetry.IsRecordingSer;
-            LiveRecordedSerFrames = telemetry.RecordedSerFrames;
+            FrameDimensionsText = $"{frame.Width}×{frame.Height} ({(frame.Channels == 3 ? "RGB" : "Mono")})";
+            LiveHudCaptureFpsText = Loc.Format("LiveStacking.HudCaptureFps", tel.CaptureFps);
+            LiveHudStackFpsText = Loc.Format("LiveStacking.HudStackFps", tel.StackingFps);
+            LiveHudBufferText = Loc.Format("LiveStacking.HudBuffer", tel.CurrentBufferCount, tel.MaxBufferCapacity);
+            int totalRejected = tel.FramesRejectedQuality + tel.FramesRejectedDriftOrCloud;
+            LiveHudAcceptedRejectedText = string.IsNullOrEmpty(tel.LastRejectReason)
+                ? $"{Loc.Format("LiveStacking.HudAcceptedRejected", tel.FramesAccepted, totalRejected)} • {tel.ActiveAlignmentMode}"
+                : $"{Loc.Format("LiveStacking.HudAcceptedRejected", tel.FramesAccepted, totalRejected)} • {tel.LastRejectReason}";
+            LiveHudSeeingText = Loc.Format("LiveStacking.HudSeeing", tel.CurrentQualityScore, tel.BestQualityScore);
+            LiveHudSensorTempText = tel.DroppedFrames > 0
+                ? $"{Loc.Format("LiveStacking.HudSensorTemp", tel.SensorTemperatureC)} • {Loc.Format("LiveStacking.HudDroppedFrames", tel.DroppedFrames)}"
+                : Loc.Format("LiveStacking.HudSensorTemp", tel.SensorTemperatureC);
 
-            RaiseLivePreviewFrame(displayFrame);
-        }, DispatcherPriority.Render);
+            IsLiveRecordingSer = tel.IsRecordingSer;
+            LiveRecordedSerFrames = tel.RecordedSerFrames;
+            if (tel.LocalVideoState is { IsLoaded: true } lvs)
+            {
+                _updatingVideoProgressFromTelemetry = true;
+                try
+                {
+                    LiveVideoCurrentFrame = lvs.CurrentFrameIndex;
+                    LiveVideoTotalFrames = lvs.TotalFrames;
+                }
+                finally
+                {
+                    _updatingVideoProgressFromTelemetry = false;
+                }
+                if (lvs.PauseRevision >= _expectedPauseRevision && LiveVideoIsPaused != lvs.IsPaused)
+                {
+                    _updatingPauseFromTelemetry = true;
+                    try { LiveVideoIsPaused = lvs.IsPaused; }
+                    finally { _updatingPauseFromTelemetry = false; }
+                }
+            }
+
+            RaiseLiveSplitPreview(frame, latest.ComparisonBeforeFrame, latest.LeftLabel, latest.RightLabel);
+        }, DispatcherPriority.Background);
+    }
+
+    internal void StopLiveSessionIfActive()
+    {
+        if (_liveStackingUseCase is null) return;
+        if (IsLiveStackingActive)
+        {
+            _liveStackingUseCase.StopSession();
+            IsLiveStackingActive = false;
+            IsLiveRecordingSer = false;
+        }
+    }
+
+    internal void DisposeLiveStacking()
+    {
+        if (_liveStackingUseCase is not null)
+        {
+            _liveStackingUseCase.DisplayUpdated -= OnLiveDisplayUpdated;
+            _liveStackingUseCase.SessionError -= OnLiveSessionError;
+            _liveStackingUseCase.StopSession();
+            _liveStackingUseCase.DisconnectCamera();
+        }
+        IsLiveStackingActive = false;
+        IsLiveRecordingSer = false;
+        IsLiveCameraConnected = false;
     }
 }
