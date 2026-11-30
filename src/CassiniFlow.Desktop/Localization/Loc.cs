@@ -11,12 +11,6 @@ using CassiniFlow.Desktop.Services;
 
 namespace CassiniFlow.Desktop.Localization;
 
-public enum AppLanguage
-{
-    French,
-    English
-}
-
 /// <summary>
 /// Adaptateur de localisation pour l'interface graphique Avalonia (CassiniFlow.Desktop).
 /// Délégué directement vers le port <see cref="IAstroLocalization"/> du Domaine CassiniFlow.
@@ -144,7 +138,7 @@ public sealed class Loc : INotifyPropertyChanged
         bool changed = false;
 
         if (o is TextBlock tb) changed |= Apply(o, TextBlock.TextProperty, tb.Text);
-        if (o is TextBox box) changed |= Apply(o, TextBox.WatermarkProperty, box.Watermark);
+        if (o is TextBox box) changed |= Apply(o, TextBox.PlaceholderTextProperty, box.PlaceholderText);
         if (o is Window w) changed |= Apply(o, Window.TitleProperty, w.Title);
         if (o is MenuItem mi) changed |= Apply(o, MenuItem.HeaderProperty, mi.Header as string);
         else if (o is TabItem ti) changed |= Apply(o, TabItem.HeaderProperty, ti.Header as string);
@@ -174,27 +168,5 @@ public sealed class Loc : INotifyPropertyChanged
 
         o.SetValue(p, target);
         return true;
-    }
-}
-
-/// <summary>
-/// Extension de balisage XAML permettant la syntaxe {loc:Tr MaCle}.
-/// </summary>
-public sealed class TrExtension : MarkupExtension
-{
-    public string Key { get; set; }
-
-    public TrExtension(string key)
-    {
-        Key = key;
-    }
-
-    public override object ProvideValue(IServiceProvider serviceProvider)
-    {
-        return new Binding($"[{Key}]")
-        {
-            Source = Loc.Notifier,
-            Mode = BindingMode.OneWay
-        };
     }
 }

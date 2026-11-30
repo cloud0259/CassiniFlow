@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using System.Xml.Serialization;
+
 namespace CassiniFlow.Domain.Models;
 
 /// <summary>
@@ -10,9 +13,21 @@ public sealed class ProcessingOptions
     public ProcessingRunMode RunMode { get; set; } = ProcessingRunMode.BatchMode;
     public OptimisationPreset ActivePreset { get; set; } = OptimisationPreset.None;
     public StackingOptions Stacking { get; set; } = new();
+
+    [JsonIgnore]
+    [XmlIgnore]
     public List<string> ImageFiles { get; set; } = [];
+
+    [JsonIgnore]
+    [XmlIgnore]
     public List<string> DarkFiles { get; set; } = [];
+
+    [JsonIgnore]
+    [XmlIgnore]
     public List<string> FlatFiles { get; set; } = [];
+
+    [JsonIgnore]
+    [XmlIgnore]
     public List<string> FlatDarkFiles { get; set; } = [];
 
     // --- Calibration (Dark / Flat / Flat-Dark / Hot Pixels) ---
@@ -29,12 +44,68 @@ public sealed class ProcessingOptions
     public bool FlatDarkFrameSubtract { get; set; }
     public bool SaveMasterFlatDark { get; set; }
 
-    // --- 2. Input Options ---
+    // --- 2. Input Options (spécifiques à la session vidéo en cours, exclus des presets) ---
+    [JsonIgnore]
+    [XmlIgnore]
     public bool LimitFrameRange { get; set; }
+
+    [JsonIgnore]
+    [XmlIgnore]
     public FrameRangeType FrameRangeMode { get; set; } = FrameRangeType.StartToEnd;
+
+    [JsonIgnore]
+    [XmlIgnore]
     public int StartFrame { get; set; } = 1;
+
+    [JsonIgnore]
+    [XmlIgnore]
     public int EndFrame { get; set; } = 999999;
+
+    [JsonIgnore]
+    [XmlIgnore]
     public int NumFramesFromCentre { get; set; } = 1000;
+
+    /// <summary>
+    /// Découpage temporel individuel par fichier [IN, OUT] (1-basé : StartFrame, EndFrame).
+    /// Permet de respecter les sélections personnalisées de chaque vidéo en mode Multi-fichiers.
+    /// Exclu des imports/exports de profils de traitement.
+    /// </summary>
+    [JsonIgnore]
+    [XmlIgnore]
+    public Dictionary<string, (int StartFrame, int EndFrame)> FileFrameRanges { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Calcule la plage d'images effective [StartFrame, EndFrame] (1-basée) et le nombre total d'images
+    /// à traiter pour un fichier donné, en appliquant les plages personnalisées par fichier (FileFrameRanges)
+    /// ou la limitation globale (LimitFrameRange).
+    /// </summary>
+    public (int StartFrame, int EndFrame, int EffectiveCount) GetEffectiveFrameRange(string filePath, int rawFrameCount)
+    {
+        if (rawFrameCount <= 0)
+        {
+            return (1, 1, 0);
+        }
+
+        int fileStart = 1;
+        int fileEnd = rawFrameCount;
+
+        if (FileFrameRanges != null && FileFrameRanges.TryGetValue(filePath, out var customRange))
+        {
+            fileStart = customRange.StartFrame;
+            fileEnd = customRange.EndFrame;
+        }
+        else if (LimitFrameRange)
+        {
+            fileStart = StartFrame;
+            fileEnd = EndFrame;
+        }
+
+        int startIdx = Math.Clamp(fileStart - 1, 0, rawFrameCount - 1);
+        int endIdx = Math.Clamp(fileEnd - 1, startIdx, rawFrameCount - 1);
+        int count = Math.Max(0, endIdx - startIdx + 1);
+
+        return (startIdx + 1, endIdx + 1, count);
+    }
 
     public BinningMode Binning { get; set; } = BinningMode.Disabled;
     public BinningCalculation BinCalculation { get; set; } = BinningCalculation.Average;
@@ -145,6 +216,21 @@ public sealed class ProcessingOptions
     public bool EnableQualityLimiting { get; set; }
     public QualityLimitingType QualityLimitingMode { get; set; } = QualityLimitingType.PercentageOfFrames;
     public int QualityFramesToKeep { get; set; } = 25;
+
+    /// <summary>
+    /// Retourne la règle de rétention active pour le prétraitement, ou null si la limitation est désactivée.
+    /// </summary>
+    public FrameRetentionRule? GetQualityRetentionRule()
+    {
+        if (!EnableQualityLimiting)
+        {
+            return null;
+        }
+
+        return QualityLimitingMode == QualityLimitingType.PercentageOfFrames
+            ? FrameRetentionRule.FromPercentage(Math.Clamp(QualityFramesToKeep, 1, 100))
+            : FrameRetentionRule.FromFrameCount(Math.Max(1, QualityFramesToKeep));
+    }
     public QualityAlgorithm QualityAlgorithm { get; set; } = QualityAlgorithm.GradientSharpness;
     public int QualityMinSubsample { get; set; } = 3;
     public int QualityMaxSubsample { get; set; } = 5;
@@ -326,5 +412,17 @@ public sealed class ProcessingOptions
                 AviCodec = AviCodecType.UlrgUtVideoLossless;
                 break;
         }
+    }
+
+    public ProcessingOptions Clone()
+    {
+        var clone = (ProcessingOptions)MemberwiseClone();
+        clone.ImageFiles = [.. ImageFiles];
+        clone.DarkFiles = [.. DarkFiles];
+        clone.FlatFiles = [.. FlatFiles];
+        clone.FlatDarkFiles = [.. FlatDarkFiles];
+        clone.FileFrameRanges = new Dictionary<string, (int, int)>(FileFrameRanges, StringComparer.OrdinalIgnoreCase);
+        clone.Stacking = Stacking.Clone();
+        return clone;
     }
 }

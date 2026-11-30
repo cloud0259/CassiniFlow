@@ -16,7 +16,7 @@ using CassiniFlow.Desktop.Theme;
 
 namespace CassiniFlow.Desktop.ViewModels;
 
-public partial class MainWindowViewModel : ObservableObject
+public partial class MainWindowViewModel : ObservableObject, IDisposable
 {
 
     [ObservableProperty] private int _selectedTabIndex;
@@ -60,6 +60,13 @@ public partial class MainWindowViewModel : ObservableObject
             : string.Empty;
 
     public bool CanAddFiles => !IsProcessing && !IsLoadingFiles && !IsMeasuringPlanetSizes;
+    public bool CanSwitchWorkflowMode => !IsProcessing && !IsLiveStackingActive;
+    public bool CanRemoveSelectedFile => IsFileWorkflowMode && !IsProcessing && SelectedSourceFile is not null;
+    public bool CanClearAllFiles => IsFileWorkflowMode && !IsProcessing && SourceFiles.Count > 0;
+    public bool CanNavigatePreviewFrames => IsFileWorkflowMode && !IsProcessing && SelectedSourceFile is not null && MaxFrameCount > 1;
+    public bool CanStartFileProcessing => IsFileWorkflowMode && !IsProcessing && SourceFiles.Count > 0;
+    public bool CanImportExportSettings => !IsProcessing && !IsLiveStackingActive;
+    public bool CanToggleConnectCamera => IsWorkflowLiveStacking && !IsLiveStackingActive && (IsLiveCameraConnected || SelectedCamera is not null);
 
 
     // 1. Source Files & Preset ("Optimise Options For")
@@ -67,13 +74,35 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _isJoinMode;
     partial void OnIsJoinModeChanged(bool value) => UpdateAvailableFrames();
     [ObservableProperty] private bool _limitFrameRange;
+    partial void OnLimitFrameRangeChanged(bool value) => UpdateAvailableFrames();
     [ObservableProperty] private int _startFrame = 1;
     [ObservableProperty] private int _endFrame = 1000;
     [ObservableProperty] private int _selectedPresetIndex = 0;
     private bool _isAutoDetectingPreset;
     private bool _userManuallySelectedPreset;
     [ObservableProperty] private int _maxCpuUsagePercent = 80;
-    [ObservableProperty] private int _cpuWarningThresholdPercent = 85;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CpuWarningThresholdBadgeText))]
+    private int _cpuWarningThresholdPercent = 85;
+
+    public string CpuWarningThresholdBadgeText => Loc.Format("Settings.WarningThresholdBadge", CpuWarningThresholdPercent);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSettingsPerformanceTab), nameof(IsSettingsCamerasTab), nameof(IsSettingsProfilesTab))]
+    private int _settingsCategoryIndex;
+
+    public bool IsSettingsPerformanceTab => SettingsCategoryIndex == 0;
+    public bool IsSettingsCamerasTab => SettingsCategoryIndex == 1;
+    public bool IsSettingsProfilesTab => SettingsCategoryIndex == 2;
+
+    [RelayCommand]
+    public void SetSettingsCategory(string index)
+    {
+        if (int.TryParse(index, out int idx))
+        {
+            SettingsCategoryIndex = Math.Clamp(idx, 0, 2);
+        }
+    }
     [ObservableProperty] private bool _isCpuWarningActive;
     [ObservableProperty] private string _cpuWarningTitle = string.Empty;
     [ObservableProperty] private string _cpuWarningMessage = string.Empty;
@@ -90,10 +119,12 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IThemeService _themeService;
     private readonly IRunPipelineUseCase _pipelineRunner;
     private readonly ICelestialTargetClassifier _celestialClassifier;
+    private readonly IQualityTimelineUseCase? _qualityTimelineUseCase;
 
     [ObservableProperty] private bool _isUpdateBannerVisible;
     [ObservableProperty] private string _updateBannerText = string.Empty;
     [ObservableProperty] private string _updateBannerUrl = string.Empty;
+    private string? _latestUpdateVersion;
 
     [RelayCommand]
     public void OpenUpdateUrl()
@@ -125,13 +156,24 @@ public partial class MainWindowViewModel : ObservableObject
         IRunPipelineUseCase pipelineRunner,
         ICelestialTargetClassifier celestialClassifier,
         TutorialViewModel tutorialVM,
-        IUpdateCheckerService? updateChecker = null)
+        IUpdateCheckerService? updateChecker = null,
+        IQualityTimelineUseCase? qualityTimelineUseCase = null,
+        ILiveStackingUseCase? liveStackingUseCase = null,
+        Domain.Ports.Outbound.ILiveCaptureProfileStore? liveProfileStore = null,
+        IObservatoryAutomationUseCase? observatoryAutomation = null)
     {
         _loc = localization ?? throw new ArgumentNullException(nameof(localization));
         _userSettings = userSettings ?? throw new ArgumentNullException(nameof(userSettings));
         _themeService = themeService ?? throw new ArgumentNullException(nameof(themeService));
         _pipelineRunner = pipelineRunner ?? throw new ArgumentNullException(nameof(pipelineRunner));
         _celestialClassifier = celestialClassifier ?? throw new ArgumentNullException(nameof(celestialClassifier));
+        _qualityTimelineUseCase = qualityTimelineUseCase;
+        SourceFiles.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(CanClearAllFiles));
+            OnPropertyChanged(nameof(CanStartFileProcessing));
+        };
+        InitializeLiveStacking(liveStackingUseCase, liveProfileStore, observatoryAutomation);
 
         _maxCpuUsagePercent = _userSettings.Current.MaxCpuUsagePercent;
         _cpuWarningThresholdPercent = _userSettings.Current.CpuWarningThresholdPercent;
@@ -185,9 +227,13 @@ public partial class MainWindowViewModel : ObservableObject
         CelestialTargetClassifier.DefaultDetectSatellites = _detectNaturalSatellites;
         CelestialTargetClassifier.DefaultSatelliteSensitivity = _satelliteDetectionSensitivity;
 
+        _selectedStackRetentionUnitIndex = Math.Clamp(_userSettings.Current.StackRetentionUnit, 0, 1);
         _stackPercentage1 = Math.Clamp(_userSettings.Current.StackPercentage1, 0, 100);
         _stackPercentage2 = Math.Clamp(_userSettings.Current.StackPercentage2, 0, 100);
         _stackPercentage3 = Math.Clamp(_userSettings.Current.StackPercentage3, 0, 100);
+        _stackFrameCount1 = Math.Max(0, _userSettings.Current.StackFrameCount1);
+        _stackFrameCount2 = Math.Max(0, _userSettings.Current.StackFrameCount2);
+        _stackFrameCount3 = Math.Max(0, _userSettings.Current.StackFrameCount3);
         if (_userSettings.Current.AlignmentTileSize >= 16)
         {
             _alignmentTileSize = _userSettings.Current.AlignmentTileSize;
@@ -243,6 +289,7 @@ public partial class MainWindowViewModel : ObservableObject
         };
 
         UpdateCpuStatus();
+        SyncTimelineFromActiveRetention();
 
         if (_userSettings.Current.CheckUpdatesOnStartup && updateChecker != null)
         {
@@ -260,6 +307,7 @@ public partial class MainWindowViewModel : ObservableObject
             {
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
+                    _latestUpdateVersion = info.LatestVersion;
                     UpdateBannerText = _loc.Format("Messages.UpdateAvailableBanner", info.LatestVersion);
                     UpdateBannerUrl = info.HtmlUrl;
                     IsUpdateBannerVisible = true;
@@ -365,10 +413,29 @@ public partial class MainWindowViewModel : ObservableObject
             ConsoleLogText = Loc.Retranslate(ConsoleLogText);
         }
         UpdateCpuStatus();
+        SyncTimelineFromActiveRetention();
         NotifyStartProcessingValidation();
+        if (IsUpdateBannerVisible && !string.IsNullOrEmpty(_latestUpdateVersion))
+        {
+            UpdateBannerText = _loc.Format("Messages.UpdateAvailableBanner", _latestUpdateVersion);
+        }
         foreach (var f in SourceFiles) f.RefreshLocalizedText();
         if (SelectedSourceFile is not null) RequestPreviewUpdate(reloadFromDisk: false);
         if (IsTutorialActive) UpdateTutorialStep();
+        OnPropertyChanged(nameof(ConnectCameraButtonText));
+        OnPropertyChanged(nameof(StartStopLiveStackingButtonText));
+        OnPropertyChanged(nameof(LiveRecordSerButtonText));
+        OnPropertyChanged(nameof(LiveVideoPauseButtonText));
+        OnPropertyChanged(nameof(LiveVideoFileName));
+        OnPropertyChanged(nameof(LiveVideoProgressText));
+    }
+
+    public void Dispose()
+    {
+        Loc.LanguageChanged -= RefreshLocalizedTexts;
+        _themeService.ThemeChanged -= OnThemeChanged;
+        SourceFiles.CollectionChanged -= OnSourceFilesCollectionChanged;
+        DisposeLiveStacking();
     }
 
     // Accordion Sections Expanders State

@@ -1,51 +1,17 @@
-﻿using CassiniFlow.Domain.Models;
+using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Ports.Outbound;
 using CassiniFlow.Infrastructure.Adapters;
 using CassiniFlow.Infrastructure.Codecs;
+using CassiniFlow.Infrastructure.Metadata;
 
 namespace CassiniFlow.Infrastructure.Factories;
-
-public sealed class MediaReaderAdapter : IMediaFrameReader
-{
-    private readonly SerFile? _serFile;
-    private readonly string _filePath;
-
-    public MediaInfo Info { get; }
-
-    public MediaReaderAdapter(string filePath, MediaInfo info, SerFile? serFile = null)
-    {
-        _filePath = filePath;
-        Info = info;
-        _serFile = serFile;
-    }
-
-    public AstroFrame ReadFrame(int frameIndex)
-    {
-        if (_serFile != null)
-        {
-            return _serFile.ReadFrame(frameIndex);
-        }
-        return UniversalMediaReader.ReadSingleFrame(_filePath, frameIndex);
-    }
-
-    public void Dispose()
-    {
-        _serFile?.Dispose();
-    }
-}
 
 public sealed class MediaReaderFactory : IMediaReaderFactory
 {
     public IMediaFrameReader CreateReader(string filePath)
     {
         var info = Inspect(filePath);
-        string ext = Path.GetExtension(filePath);
-        if (ext.Equals(".ser", StringComparison.OrdinalIgnoreCase))
-        {
-            var ser = new SerFile(filePath);
-            return new MediaReaderAdapter(filePath, info, ser);
-        }
-        return new MediaReaderAdapter(filePath, info);
+        return new IsolatedVideoFrameReader(filePath, info);
     }
 
     public MediaInfo Inspect(string filePath)
@@ -54,12 +20,31 @@ public sealed class MediaReaderFactory : IMediaReaderFactory
         string ext = Path.GetExtension(filePath);
         bool isBayer = false;
         BayerPattern bayer = BayerPattern.Rggb;
+        int bitDepth = 8;
 
         if (ext.Equals(".ser", StringComparison.OrdinalIgnoreCase))
         {
             using var ser = new SerFile(filePath);
             isBayer = ser.Header.IsBayer;
             bayer = ser.Header.ToBayerPattern();
+            bitDepth = ser.Header.PixelDepthPerPlane > 8 ? 16 : 8;
+        }
+        else if (ext.Equals(".fit", StringComparison.OrdinalIgnoreCase)
+              || ext.Equals(".fits", StringComparison.OrdinalIgnoreCase))
+        {
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var meta = FitsFile.ReadMetadata(fs);
+            bitDepth = Math.Abs(meta.BitPix) > 8 ? 16 : 8;
+            isBayer = !string.IsNullOrEmpty(meta.BayerPat);
+            if (isBayer)
+            {
+                bayer = FitsFile.ParseBayerPattern(meta.BayerPat);
+            }
+        }
+        else if (AstroMetadataExtractor.TryDetectSidecarBayerPattern(filePath, out var sidecarBayer))
+        {
+            isBayer = true;
+            bayer = sidecarBayer;
         }
 
         return new MediaInfo(
@@ -68,7 +53,7 @@ public sealed class MediaReaderFactory : IMediaReaderFactory
             summary.FrameCount,
             summary.Width,
             summary.Height,
-            16,
+            bitDepth,
             summary.Fps,
             isBayer,
             bayer);

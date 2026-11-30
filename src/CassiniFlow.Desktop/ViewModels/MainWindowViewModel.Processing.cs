@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -9,19 +10,36 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Ports.Inbound;
+using CassiniFlow.Domain.Services;
 using CassiniFlow.Application.UseCases;
 using CassiniFlow.Infrastructure.Adapters;
 using CassiniFlow.Desktop.Localization;
+using CassiniFlow.Desktop.Services;
 
 namespace CassiniFlow.Desktop.ViewModels;
 
 public partial class MainWindowViewModel
 {
-        private CancellationTokenSource? _processingCts;
+    public ObservableCollection<StackedTierUiItem> StackedComparisonItems { get; } = [];
+    [ObservableProperty] private bool _hasMultipleStackedTiers;
+    [ObservableProperty] private string _frameComparatorButtonText = string.Empty;
+
+    public event Action? RequestOpenFrameComparator;
+
+    [RelayCommand]
+    public void OpenFrameComparator() => RequestOpenFrameComparator?.Invoke();
+
+    private CancellationTokenSource? _processingCts;
 
     // 7. Do Processing
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanAddFiles))]
+    [NotifyPropertyChangedFor(nameof(CanSwitchWorkflowMode))]
+    [NotifyPropertyChangedFor(nameof(CanRemoveSelectedFile))]
+    [NotifyPropertyChangedFor(nameof(CanClearAllFiles))]
+    [NotifyPropertyChangedFor(nameof(CanNavigatePreviewFrames))]
+    [NotifyPropertyChangedFor(nameof(CanStartFileProcessing))]
+    [NotifyPropertyChangedFor(nameof(CanImportExportSettings))]
     [NotifyPropertyChangedFor(nameof(CanStartProcessing))]
     [NotifyPropertyChangedFor(nameof(HasStartValidationIssue))]
     [NotifyPropertyChangedFor(nameof(StartProcessingValidationMessage))]
@@ -67,7 +85,7 @@ public partial class MainWindowViewModel
 
         if (!IsWorkflowPreProcessingOnly)
         {
-            if (GetActiveStackPercentages().Count == 0)
+            if (GetActiveStackRetentionRules().Count == 0)
             {
                 return Loc.Get("Messages.ValidationStackPercentageRequiredNonZero");
             }
@@ -111,19 +129,33 @@ public partial class MainWindowViewModel
         int available;
         if (activeFiles.Count > 1 && IsJoinMode)
         {
-            available = Math.Max(1, activeFiles.Sum(f => Math.Max(1, f.Frames)));
+            available = Math.Max(1, activeFiles.Sum(f => GetFileEffectiveFrames(f)));
         }
         else if (SelectedSourceFile is { IsChecked: true })
         {
-            available = Math.Max(1, SelectedSourceFile.Frames);
+            available = Math.Max(1, GetFileEffectiveFrames(SelectedSourceFile));
         }
         else
         {
-            available = Math.Max(1, activeFiles.Max(f => Math.Max(1, f.Frames)));
+            available = Math.Max(1, activeFiles.Max(f => GetFileEffectiveFrames(f)));
         }
 
         MaxAvailableFrames = Math.Max(1, available);
-        StackFrameCount = MaxAvailableFrames;
+        SyncTimelineFromActiveRetention();
+    }
+
+    private int GetFileEffectiveFrames(SourceFileItem file)
+    {
+        if (file.HasCustomRange)
+        {
+            return file.EffectiveFrames;
+        }
+        if (LimitFrameRange)
+        {
+            int globalCount = Math.Max(1, EndFrame - StartFrame + 1);
+            return Math.Min(file.Frames, globalCount);
+        }
+        return Math.Max(1, file.Frames);
     }
     [ObservableProperty] private int _selectedDrizzleIndex = 0;
     [ObservableProperty] private bool _normalizeBrightness = true;
@@ -196,6 +228,9 @@ public partial class MainWindowViewModel
         IsSection10Expanded = true;
         IsProcessing = true;
         HasCompletedOutput = false;
+        DismissError();
+        HasMultipleStackedTiers = false;
+        StackedComparisonItems.Clear();
         SyncOptionsFromUi();
 
         _processingCts?.Cancel();
@@ -244,8 +279,13 @@ public partial class MainWindowViewModel
         catch (Exception ex)
         {
             ProcessingStageText = Loc.Get("Messages.Error");
-            string errorDetails = FormatExceptionDetails(ex);
-            AppendStatusLog(Loc.Format("Messages.ProcessingErrorAt", DateTime.Now, errorDetails));
+            var errorDetails = CassiniFlowErrorExplainer.Explain(ex, Loc.Localization);
+            AppendStatusLog(Loc.Format("Messages.ProcessingErrorAt", DateTime.Now, $"{errorDetails.Title} : {errorDetails.Message}"));
+            if (!string.IsNullOrWhiteSpace(errorDetails.SuggestedResolution))
+            {
+                AppendStatusLog($"💡 {errorDetails.SuggestedResolution.Replace('\n', ' ')}");
+            }
+            ShowError(errorDetails);
         }
         finally
         {
@@ -298,6 +338,43 @@ public partial class MainWindowViewModel
             string logMsg = Loc.Format("Messages.ExecutionLogGeneratedAt", DateTime.Now.ToString("HH:mm:ss"), summary.LogFilePath);
             _processingLogLines.Add(logMsg);
         }
+
+        if (summary.StackedTiers is { Count: > 1 } tiers)
+        {
+            StackedComparisonItems.Clear();
+            var pairs = new List<(StackedTierSummary Summary, AstroFrame Frame)>();
+
+            foreach (var tier in tiers)
+            {
+                if (File.Exists(tier.OutputFilePath))
+                {
+                    try
+                    {
+                        var frame = UniversalMediaReader.ReadSingleFrame(tier.OutputFilePath, 0);
+                        pairs.Add((tier, frame));
+                    }
+                    catch { }
+                }
+            }
+
+            if (pairs.Count > 1)
+            {
+                var evaluatedItems = StackedTierQualityEvaluator.EvaluateTiers(pairs);
+                var best = evaluatedItems.FirstOrDefault(it => it.IsBest) ?? evaluatedItems[0];
+
+                foreach (var eval in evaluatedItems)
+                {
+                    var bmp = AstroBitmapHelper.LoadBitmapFromFile(eval.OutputFilePath);
+                    StackedComparisonItems.Add(new StackedTierUiItem(eval, bmp));
+                }
+
+                HasMultipleStackedTiers = StackedComparisonItems.Count > 1;
+                FrameComparatorButtonText = Loc.Format("FrameComparator.ButtonLabel", StackedComparisonItems.Count, best.Percentage);
+                string bestLog = Loc.Format("Messages.BestTierIdentified", best.Percentage, best.QualityScore, best.FileName);
+                _processingLogLines.Add($"⭐ {bestLog}");
+            }
+        }
+
         ConsoleLogText = string.Join(Environment.NewLine, _processingLogLines);
     }
 
@@ -356,6 +433,13 @@ public partial class MainWindowViewModel
         {
             Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
         }
+        else
+        {
+            ShowError(new CassiniFlow.Domain.Exceptions.OutputDirectoryException(
+                Loc.Get("Errors.TitleOutputDirectory"),
+                Loc.Get("Errors.ExplanationOutputDirectory"),
+                Loc.Get("Errors.SuggestionOutputDirectory")));
+        }
     }
 
 
@@ -365,6 +449,13 @@ public partial class MainWindowViewModel
         if (!string.IsNullOrWhiteSpace(LastOutputFilePath) && File.Exists(LastOutputFilePath))
         {
             Process.Start(new ProcessStartInfo(LastOutputFilePath) { UseShellExecute = true });
+        }
+        else
+        {
+            ShowError(new CassiniFlow.Domain.Exceptions.CorruptedMediaException(
+                Loc.Get("Errors.TitleCorruptMedia"),
+                Loc.Get("Errors.ExplanationCorruptMedia"),
+                Loc.Get("Errors.SuggestionCorruptMedia")));
         }
     }
 }

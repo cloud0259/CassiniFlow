@@ -213,7 +213,8 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                 safeFps,
                 options.ObserverLatitudeDegrees,
                 options.TargetAltitudeDegrees,
-                options.TargetAzimuthDegrees);
+                options.TargetAzimuthDegrees,
+                isMirrorInverted: options.FlipHorizontalX ^ options.FlipVerticalY);
             double? pivX = (applyCropToOutput && options.EnableCropping) ? null : detection.CentroidX;
             double? pivY = (applyCropToOutput && options.EnableCropping) ? null : detection.CentroidY;
             work = FieldDerotationEngine.ApplyDerotation(work, angle, pivX, pivY);
@@ -424,6 +425,59 @@ public sealed class PipelineRunner : IRunPipelineUseCase
         return Path.Combine(dir, $"{stem}_{numStr}{ext}");
     }
 
+    private static readonly object OutputPathLock = new();
+
+    private static string ResolveWinJuposBaseName(string filePath, ProcessingOptions options)
+    {
+        if (WinJuposHelper.TryExtractDateTime(filePath, options.WinJuposConvertLocalToUt, out var extractedUtc))
+        {
+            return WinJuposHelper.FormatWinJuposPrefix(extractedUtc);
+        }
+
+        if (filePath.EndsWith(".ser", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var ser = new SerFile(filePath);
+                if (ser.Header.DateTimeUtcTicks > 0)
+                {
+                    return WinJuposHelper.FormatWinJuposPrefix(SerHeader.SerTimestampToDateTime(ser.Header.DateTimeUtcTicks));
+                }
+                if (ser.Header.DateTimeTicks > 0)
+                {
+                    var local = new DateTime(ser.Header.DateTimeTicks, DateTimeKind.Local);
+                    return WinJuposHelper.FormatWinJuposPrefix(local.ToUniversalTime());
+                }
+            }
+            catch { }
+        }
+
+        return WinJuposHelper.FormatWinJuposPrefix(File.GetLastWriteTimeUtc(filePath));
+    }
+
+    private static string EnsureUniqueOutputPath(string candidatePath, out string uniqueStem)
+    {
+        string dir = Path.GetDirectoryName(candidatePath) ?? Environment.CurrentDirectory;
+        string stem = Path.GetFileNameWithoutExtension(candidatePath);
+        string ext = Path.GetExtension(candidatePath);
+
+        lock (OutputPathLock)
+        {
+            string path = candidatePath;
+            int suffix = 2;
+            while (File.Exists(path))
+            {
+                string nextStem = $"{stem}_{suffix}";
+                path = Path.Combine(dir, $"{nextStem}{ext}");
+                suffix++;
+            }
+            uniqueStem = Path.GetFileNameWithoutExtension(path);
+            // Reserve path immediately so concurrent BatchMode workers do not pick the same file
+            using var _ = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return path;
+        }
+    }
+
     private async Task<PipelineRunSummary> ProcessFileGroupStreamingAsync(
         IReadOnlyList<string> groupFiles,
         ProcessingOptions options,
@@ -451,15 +505,14 @@ public sealed class PipelineRunner : IRunPipelineUseCase
             firstWidth = info.Width;
             firstHeight = info.Height;
 
-            int startIdx = options.LimitFrameRange ? Math.Max(0, options.StartFrame - 1) : 0;
-            int endIdx = options.LimitFrameRange ? Math.Min(info.FrameCount - 1, options.EndFrame - 1) : info.FrameCount - 1;
-            totalInputFrames += Math.Max(0, endIdx - startIdx + 1);
+            var (_, _, effectiveCount) = options.GetEffectiveFrameRange(path, info.FrameCount);
+            totalInputFrames += effectiveCount;
         }
 
         double outFps = options.AviFpsSameAsInput ? Math.Max(1.0, sourceFps) : Math.Max(1.0, options.AviFpsValue);
         string sourceStem = Path.GetFileNameWithoutExtension(groupFiles[0]);
         string baseName = options.GenerateWinJuposFilenames
-            ? WinJuposHelper.FormatWinJuposPrefix(DateTime.UtcNow)
+            ? ResolveWinJuposBaseName(groupFiles[0], options)
             : sourceStem;
         string fullStem = $"{options.OutputFilenamePrefix}{baseName}{options.OutputFilenameSuffix}";
 
@@ -470,6 +523,11 @@ public sealed class PipelineRunner : IRunPipelineUseCase
             OutputFormat.Ser => Path.Combine(outputDirectory, $"{fullStem}.ser"),
             _ => GetImageFramePath(outputDirectory, fullStem, options.OutputFormat, 1, Math.Max(1, totalInputFrames), options.AddLeadingZeros)
         };
+        if (options.RunMode == ProcessingRunMode.BatchMode &&
+            options.OutputFormat is OutputFormat.Avi or OutputFormat.Mp4 or OutputFormat.Ser)
+        {
+            outputPath = EnsureUniqueOutputPath(outputPath, out fullStem);
+        }
 
         int outW = options.EnableCropping ? Math.Max(16, options.CropWidth) : firstWidth;
         int outH = options.EnableCropping ? Math.Max(16, options.CropHeight) : firstHeight;
@@ -504,10 +562,8 @@ public sealed class PipelineRunner : IRunPipelineUseCase
             bool hasAutoRotation = fileRotationDeg.Any(a => Math.Abs(a) >= 0.05);
 
             // Determine maximum number of frames to keep and adapt RAM budget dynamically to the PC's available memory (4 GB laptop up to 64 GB workstation)
-            int maxKeepTarget = (options.EnableQualityEstimation && options.EnableQualityLimiting)
-                ? (options.QualityLimitingMode == QualityLimitingType.PercentageOfFrames
-                    ? Math.Max(1, totalInputFrames * options.QualityFramesToKeep / 100)
-                    : Math.Min(totalInputFrames, Math.Max(1, options.QualityFramesToKeep)))
+            int maxKeepTarget = (options.EnableQualityEstimation && options.GetQualityRetentionRule() is { } maxRetentionRule)
+                ? maxRetentionRule.ResolveFrameCount(totalInputFrames)
                 : totalInputFrames;
 
             long totalSystemRam = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
@@ -542,8 +598,9 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                 {
                     string path = groupFiles[fIdx];
                     var info = fileSummaries[fIdx];
-                    int startIdx = options.LimitFrameRange ? Math.Max(0, options.StartFrame - 1) : 0;
-                    int endIdx = options.LimitFrameRange ? Math.Min(info.FrameCount - 1, options.EndFrame - 1) : info.FrameCount - 1;
+                    var (fStart, fEnd, _) = options.GetEffectiveFrameRange(path, info.FrameCount);
+                    int startIdx = fStart - 1;
+                    int endIdx = fEnd - 1;
 
                     StreamFramesThroughProcessor(
                         path,
@@ -584,8 +641,9 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                     {
                         string path = groupFiles[fIdx];
                         var info = fileSummaries[fIdx];
-                        int startIdx = options.LimitFrameRange ? Math.Max(0, options.StartFrame - 1) : 0;
-                        int endIdx = options.LimitFrameRange ? Math.Min(info.FrameCount - 1, options.EndFrame - 1) : info.FrameCount - 1;
+                        var (fStart, fEnd, _) = options.GetEffectiveFrameRange(path, info.FrameCount);
+                        int startIdx = fStart - 1;
+                        int endIdx = fEnd - 1;
 
                         StreamFramesThroughProcessor(
                             path,
@@ -697,10 +755,8 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                 }
 
                 // Extract winning frames from min-heap
-                int targetFinalCount = (options.EnableQualityEstimation && options.EnableQualityLimiting)
-                    ? (options.QualityLimitingMode == QualityLimitingType.PercentageOfFrames
-                        ? Math.Max(1, acceptedBeforeLimit * options.QualityFramesToKeep / 100)
-                        : Math.Min(acceptedBeforeLimit, Math.Max(1, options.QualityFramesToKeep)))
+                int targetFinalCount = (options.EnableQualityEstimation && options.GetQualityRetentionRule() is { } finalRetentionRule)
+                    ? finalRetentionRule.ResolveFrameCount(acceptedBeforeLimit)
                     : acceptedBeforeLimit;
 
                 var winners = new List<AstroFrame>(topKHeap.Count);
@@ -818,11 +874,9 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                     scanEntries.Sort((a, b) => b.QualityScore.CompareTo(a.QualityScore));
                 }
 
-                if (options.EnableQualityLimiting)
+                if (options.GetQualityRetentionRule() is { } scanRetentionRule)
                 {
-                    int keepCount = options.QualityLimitingMode == QualityLimitingType.PercentageOfFrames
-                        ? Math.Max(1, scanEntries.Count * options.QualityFramesToKeep / 100)
-                        : Math.Min(scanEntries.Count, Math.Max(1, options.QualityFramesToKeep));
+                    int keepCount = scanRetentionRule.ResolveFrameCount(scanEntries.Count);
 
                     discardedQuality = scanEntries.Count - keepCount;
                     scanEntries = scanEntries.Take(keepCount).ToList();
@@ -996,9 +1050,9 @@ public sealed class PipelineRunner : IRunPipelineUseCase
         {
             string path = groupFiles[fIdx];
             var info = fileSummaries[fIdx];
-            int startIdx = options.LimitFrameRange ? Math.Max(0, options.StartFrame - 1) : 0;
-            int endIdx = options.LimitFrameRange ? Math.Min(info.FrameCount - 1, options.EndFrame - 1) : info.FrameCount - 1;
-            int fileTotal = Math.Max(0, endIdx - startIdx + 1);
+            var (fStart, fEnd, fileTotal) = options.GetEffectiveFrameRange(path, info.FrameCount);
+            int startIdx = fStart - 1;
+            int endIdx = fEnd - 1;
             if (fileTotal == 0) continue;
 
             string ext = Path.GetExtension(path).ToLowerInvariant();
@@ -1822,7 +1876,8 @@ public sealed class PipelineRunner : IRunPipelineUseCase
                 safeFps,
                 options.ObserverLatitudeDegrees,
                 options.TargetAltitudeDegrees,
-                options.TargetAzimuthDegrees);
+                options.TargetAzimuthDegrees,
+                isMirrorInverted: options.FlipHorizontalX ^ options.FlipVerticalY);
             bool alreadyCentered = options.EnableCropping || (options.CentreObjectInFrame && options.StabilisationMode == StabilisationMode.ObjectPlanetary);
             double? pivX = alreadyCentered ? null : det.CentroidX;
             double? pivY = alreadyCentered ? null : det.CentroidY;
@@ -1918,11 +1973,9 @@ public sealed class PipelineRunner : IRunPipelineUseCase
             {
                 accepted.Sort((a, b) => b.QualityScore.CompareTo(a.QualityScore));
             }
-            if (options.EnableQualityLimiting)
+            if (options.GetQualityRetentionRule() is { } acceptedRetentionRule)
             {
-                int keepCount = options.QualityLimitingMode == QualityLimitingType.PercentageOfFrames
-                    ? Math.Max(1, accepted.Count * options.QualityFramesToKeep / 100)
-                    : Math.Min(accepted.Count, Math.Max(1, options.QualityFramesToKeep));
+                int keepCount = acceptedRetentionRule.ResolveFrameCount(accepted.Count);
                 discardedQuality = accepted.Count - keepCount;
                 accepted = accepted.Take(keepCount).ToList();
             }

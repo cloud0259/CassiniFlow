@@ -34,6 +34,10 @@ public partial class MainWindowViewModel
     partial void OnSelectedSourceFileChanged(SourceFileItem? value)
     {
         HasLoadedFiles = SourceFiles.Count > 0;
+        OnPropertyChanged(nameof(CanRemoveSelectedFile));
+        OnPropertyChanged(nameof(CanClearAllFiles));
+        OnPropertyChanged(nameof(CanNavigatePreviewFrames));
+        OnPropertyChanged(nameof(CanStartFileProcessing));
         if (value is null)
         {
             _cachedPreviewResult = null;
@@ -42,27 +46,84 @@ public partial class MainWindowViewModel
             UpdateAvailableFrames();
             FrameDimensionsText = "—";
             PreviewReady?.Invoke(null, null, 1.0);
+            ResetTimeline();
             return;
         }
 
-        MaxFrameCount = Math.Max(1, value.Frames);
-        EndFrame = MaxFrameCount;
-        CurrentFrameIndex = 1;
-        OutputFps = Math.Max(1, (int)Math.Round(value.Fps));
-        TargetBoxX = Math.Max(16, value.Width / 2);
-        TargetBoxY = Math.Max(16, value.Height / 2);
-
-        // Preserve user/preset crop size (e.g. 448x448 for planetary); only clamp if source video is smaller
-        if (CropWidth > value.Width)
+        _isSwitchingSourceFile = true;
+        try
         {
-            CropWidth = Math.Max(64, value.Width & ~3);
+            MaxFrameCount = Math.Max(1, value.Frames);
+            CurrentFrameIndex = 1;
+            OutputFps = Math.Max(1, (int)Math.Round(value.Fps));
+            TargetBoxX = Math.Max(16, value.Width / 2);
+            TargetBoxY = Math.Max(16, value.Height / 2);
+
+            // Preserve user/preset crop size (e.g. 448x448 for planetary); only clamp if source video is smaller
+            if (CropWidth > value.Width)
+            {
+                CropWidth = Math.Max(64, value.Width & ~3);
+            }
+            if (CropHeight > value.Height)
+            {
+                CropHeight = Math.Max(64, value.Height & ~3);
+            }
+
+            UpdateAvailableFrames();
+            int selIn = value.SelectionIn > 0 ? value.SelectionIn : 1;
+            int selOut = value.SelectionOut > 0 ? value.SelectionOut : MaxFrameCount;
+            selIn = Math.Clamp(selIn, 1, MaxFrameCount);
+            selOut = Math.Clamp(selOut, selIn, MaxFrameCount);
+
+            StartFrame = selIn;
+            EndFrame = selOut;
+            TimelineSelectionIn = selIn;
+            TimelineSelectionOut = selOut;
+
+            // Adapte automatiquement la taille de tuile AP et réinitialise la grille si la résolution change
+            int frameW = EnableCropping ? CropWidth : value.Width;
+            int frameH = EnableCropping ? CropHeight : value.Height;
+            var targetType = CelestialTargetType.Unknown;
+            if (!string.IsNullOrEmpty(value.IdentifiedObjectText))
+            {
+                if (value.IdentifiedObjectText.Contains("Lune", StringComparison.OrdinalIgnoreCase) ||
+                    value.IdentifiedObjectText.Contains("Soleil", StringComparison.OrdinalIgnoreCase) ||
+                    value.IdentifiedObjectText.Contains("Moon", StringComparison.OrdinalIgnoreCase) ||
+                    value.IdentifiedObjectText.Contains("Sun", StringComparison.OrdinalIgnoreCase))
+                {
+                    targetType = CelestialTargetType.MoonOrSunSurface;
+                }
+                else
+                {
+                    targetType = CelestialTargetType.Planet;
+                }
+            }
+
+            AlignmentTileSize = AlignmentGridGenerator.RecommendOptimalTileSize(
+                value.PlanetDiameterPx,
+                targetType,
+                frameW,
+                frameH);
+
+            if (value.CustomAlignmentGrid is { ActiveCount: > 0 } savedGrid &&
+                savedGrid.FrameWidth == frameW &&
+                savedGrid.FrameHeight == frameH)
+            {
+                CurrentAlignmentGrid = savedGrid;
+                AlignmentStatusText = string.Format(Loc.Get("Alignment.PointsActive"), savedGrid.ActiveCount, savedGrid.TotalCount);
+            }
+            else
+            {
+                CurrentAlignmentGrid = AlignmentGrid.Empty;
+                AlignmentStatusText = string.Empty;
+            }
         }
-        if (CropHeight > value.Height)
+        finally
         {
-            CropHeight = Math.Max(64, value.Height & ~3);
+            _isSwitchingSourceFile = false;
         }
 
-        UpdateAvailableFrames();
+        TriggerQualityTimelineAnalysis(value.FullPath);
         RequestPreviewUpdate(reloadFromDisk: true);
     }
 
@@ -183,6 +244,8 @@ public partial class MainWindowViewModel
                             FullPath = path,
                             FormatBadge = summary.FormatBadge,
                             Frames = summary.FrameCount,
+                            SelectionIn = 1,
+                            SelectionOut = Math.Max(1, summary.FrameCount),
                             Width = summary.Width,
                             Height = summary.Height,
                             Fps = summary.Fps,
@@ -196,6 +259,7 @@ public partial class MainWindowViewModel
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                         {
                             ConsoleLogText += $"\n{Loc.Get("Messages.ReadError")} {Path.GetFileName(path)} : {ex.Message}";
+                            ShowError(ex);
                         });
                     }
 
@@ -248,7 +312,7 @@ public partial class MainWindowViewModel
         ConsoleLogText = Loc.Format("Messages.FilesLoaded", SourceFiles.Count, firstNew.FileName, firstNew.Resolution, firstNew.Frames, firstNew.FpsInfo);
 
         UpdateAvailableFrames();
-        await AnalyzePlanetSizes();
+        await AnalyzePlanetSizes(validItems);
     }
 
 
@@ -295,11 +359,14 @@ public partial class MainWindowViewModel
 
     private void OnSourceFileItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SourceFileItem.IsChecked))
+        if (e.PropertyName is nameof(SourceFileItem.IsChecked) or nameof(SourceFileItem.SelectionIn) or nameof(SourceFileItem.SelectionOut))
         {
             UpdateAvailableFrames();
-            OnPropertyChanged(nameof(AreAllFilesChecked));
-            NotifyStartProcessingValidation();
+            if (e.PropertyName == nameof(SourceFileItem.IsChecked))
+            {
+                OnPropertyChanged(nameof(AreAllFilesChecked));
+                NotifyStartProcessingValidation();
+            }
         }
     }
 
@@ -464,7 +531,19 @@ public partial class MainWindowViewModel
     [RelayCommand]
     public async Task AnalyzePlanetSizes()
     {
-        var items = SourceFiles.ToList();
+        var unmeasured = SourceFiles.Where(f => !f.PlanetDiameterPx.HasValue).ToList();
+        var targets = unmeasured.Count > 0 ? unmeasured : SourceFiles.ToList();
+        await AnalyzePlanetSizesInternal(targets);
+    }
+
+    public async Task AnalyzePlanetSizes(IEnumerable<SourceFileItem>? targetItems)
+    {
+        var items = (targetItems ?? SourceFiles).ToList();
+        await AnalyzePlanetSizesInternal(items);
+    }
+
+    private async Task AnalyzePlanetSizesInternal(List<SourceFileItem> items)
+    {
         if (items.Count == 0) return;
 
         IsMeasuringPlanetSizes = true;
@@ -485,7 +564,7 @@ public partial class MainWindowViewModel
 
                 try
                 {
-                    d = PlanetSizeAnalyzer.MeasureDiameterPixels(it.FullPath, it.Frames);
+                    d = PlanetSizeAnalyzer.MeasureDiameterPixels(it.FullPath, it.Frames, samples: 3);
                 }
                 catch { }
 
@@ -502,17 +581,22 @@ public partial class MainWindowViewModel
 
                 int step = current;
                 var classResult = classification;
-                Avalonia.Threading.Dispatcher.UIThread.Invoke(() =>
+                it.PlanetDiameterPx = d;
+                if (classResult is not null && classResult.TargetType != CelestialTargetType.Unknown)
                 {
-                    it.PlanetDiameterPx = d;
-                    if (classResult is not null && classResult.TargetType != CelestialTargetType.Unknown)
+                    it.IdentifiedObjectText = classResult.ObjectSummary(!Loc.IsEnglish);
+                    detectedList.Add((it, classResult));
+                }
+                it.IsMeasuring = false;
+
+                try
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                     {
-                        it.IdentifiedObjectText = classResult.ObjectSummary(!Loc.IsEnglish);
-                        detectedList.Add((it, classResult));
-                    }
-                    it.IsMeasuring = false;
-                    MeasuringStatusText = Loc.Format("Messages.MeasuringAndIdentifyingProgress", step, items.Count);
-                });
+                        MeasuringStatusText = Loc.Format("Messages.MeasuringAndIdentifyingProgress", step, items.Count);
+                    });
+                }
+                catch { }
             }
         });
 
@@ -675,11 +759,13 @@ public partial class MainWindowViewModel
 
 
     [RelayCommand]
-    public void ClearAllFiles()    {
+    public void ClearAllFiles()
+    {
         UniversalMediaReader.ClosePreviewCache();
         SourceFiles.Clear();
         HasLoadedFiles = false;
         SelectedSourceFile = null;
         UpdateAvailableFrames();
+        ResetTimeline();
     }
 }

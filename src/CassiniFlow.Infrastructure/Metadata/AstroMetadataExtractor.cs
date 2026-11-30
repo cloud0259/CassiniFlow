@@ -198,6 +198,55 @@ public static class AstroMetadataExtractor
         return AstroMediaMetadata.Empty;
     }
 
+    /// <summary>
+    /// Détecte le motif Bayer depuis un fichier sidecar SharpCap (*.CameraSettings.txt) ou FireCapture (*.txt).
+    /// </summary>
+    public static bool TryDetectSidecarBayerPattern(string mediaFilePath, out BayerPattern pattern)
+    {
+        pattern = BayerPattern.Rggb;
+        if (string.IsNullOrWhiteSpace(mediaFilePath)) return false;
+
+        string dir = Path.GetDirectoryName(mediaFilePath) ?? string.Empty;
+        string baseName = Path.GetFileNameWithoutExtension(mediaFilePath);
+        string fullName = Path.GetFileName(mediaFilePath);
+
+        string[] potentialSidecars =
+        [
+            Path.Combine(dir, $"{baseName}.CameraSettings.txt"),
+            Path.Combine(dir, $"{fullName}.CameraSettings.txt"),
+            Path.Combine(dir, $"{baseName}.txt"),
+            Path.Combine(dir, $"{fullName}.txt")
+        ];
+
+        foreach (string sc in potentialSidecars)
+        {
+            if (!File.Exists(sc)) continue;
+            try
+            {
+                string content = File.ReadAllText(sc);
+                foreach (string rawLine in content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string line = rawLine.Trim();
+                    int sep = line.IndexOfAny(['=', ':']);
+                    if (sep <= 0) continue;
+                    string key = line[..sep].Trim().ToLowerInvariant();
+                    string val = line[(sep + 1)..].Trim().ToUpperInvariant();
+
+                    if (key.Contains("bayer") || key.Contains("debayer") || key.Contains("colour space") || key.Contains("color space"))
+                    {
+                        if (val.Contains("BGGR")) { pattern = BayerPattern.Bggr; return true; }
+                        if (val.Contains("RGGB")) { pattern = BayerPattern.Rggb; return true; }
+                        if (val.Contains("GRBG")) { pattern = BayerPattern.Grbg; return true; }
+                        if (val.Contains("GBRG")) { pattern = BayerPattern.Gbrg; return true; }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        return false;
+    }
+
     public static AstroMediaMetadata ParseSidecarContent(string text)
     {
         double? expTime = null;

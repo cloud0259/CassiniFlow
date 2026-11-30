@@ -7,6 +7,7 @@ using CassiniFlow.Domain.Models;
 using CassiniFlow.Domain.Services;
 using CassiniFlow.Application.UseCases;
 using CassiniFlow.Infrastructure.Adapters;
+using CassiniFlow.Infrastructure.Serialization;
 using CassiniFlow.Desktop.Localization;
 
 namespace CassiniFlow.Desktop.ViewModels;
@@ -98,8 +99,14 @@ public partial class MainWindowViewModel
         RecalculateAlignmentGridIfActive();
     }
 
+    private bool _isSwitchingSourceFile;
+
     partial void OnCurrentAlignmentGridChanged(AlignmentGrid value)
     {
+        if (!_isSwitchingSourceFile && SelectedSourceFile is { } file)
+        {
+            file.CustomAlignmentGrid = value is { ActiveCount: > 0 } ? value : null;
+        }
         OnPropertyChanged(nameof(ActivePointsCountText));
         NotifyStartProcessingValidation();
     }
@@ -161,6 +168,7 @@ public partial class MainWindowViewModel
     [ObservableProperty] private bool _isWorkflowPreProcessingOnly;
     [ObservableProperty] private bool _isWorkflowStackingOnly;
     [ObservableProperty] private bool _isWorkflowDirectStreamAllInOne = true;
+    [ObservableProperty] private bool _isWorkflowLiveStackingMode;
 
     partial void OnIsWorkflowPreProcessingOnlyChanged(bool value)
     {
@@ -186,21 +194,29 @@ public partial class MainWindowViewModel
         }
     }
 
+    partial void OnIsWorkflowLiveStackingModeChanged(bool value)
+    {
+        if (value && WorkflowMode != StackingWorkflowMode.LiveStacking)
+        {
+            SetWorkflowMode("livestacking");
+        }
+    }
+
     public string Section1Title => Loc.Get("Messages.Section1Title");
     public string Section5Title => Loc.Get("Messages.Section5Title");
 
-    public bool IsSection1Visible => WorkflowMode != StackingWorkflowMode.StackingOnly;
-    public bool IsSection2Visible => WorkflowMode != StackingWorkflowMode.StackingOnly;
-    public bool IsSection3Visible => WorkflowMode != StackingWorkflowMode.StackingOnly;
-    public bool IsSectionDerotationVisible => WorkflowMode != StackingWorkflowMode.StackingOnly;
+    public bool IsSection1Visible => WorkflowMode != StackingWorkflowMode.StackingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection2Visible => WorkflowMode != StackingWorkflowMode.StackingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection3Visible => WorkflowMode != StackingWorkflowMode.StackingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSectionDerotationVisible => WorkflowMode != StackingWorkflowMode.StackingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
     public string SectionDerotationBadgeText => "⟳";
-    public bool IsSection4Visible => WorkflowMode != StackingWorkflowMode.StackingOnly;
-    public bool IsSection5Visible => WorkflowMode != StackingWorkflowMode.PreProcessingOnly;
-    public bool IsSection6Visible => WorkflowMode != StackingWorkflowMode.PreProcessingOnly;
-    public bool IsSection7Visible => WorkflowMode != StackingWorkflowMode.PreProcessingOnly;
-    public bool IsSection8Visible => WorkflowMode != StackingWorkflowMode.StackingOnly;
-    public bool IsSection9Visible => true;
-    public bool IsSection10Visible => true;
+    public bool IsSection4Visible => WorkflowMode != StackingWorkflowMode.StackingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection5Visible => WorkflowMode != StackingWorkflowMode.PreProcessingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection6Visible => WorkflowMode != StackingWorkflowMode.PreProcessingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection7Visible => WorkflowMode != StackingWorkflowMode.PreProcessingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection8Visible => WorkflowMode != StackingWorkflowMode.StackingOnly && WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection9Visible => WorkflowMode != StackingWorkflowMode.LiveStacking;
+    public bool IsSection10Visible => WorkflowMode != StackingWorkflowMode.LiveStacking;
 
     public string Section1BadgeText => "1";
     public string Section2BadgeText => "2";
@@ -247,10 +263,26 @@ public partial class MainWindowViewModel
 
     partial void OnWorkflowModeChanged(StackingWorkflowMode value)
     {
+        if (value != StackingWorkflowMode.LiveStacking)
+        {
+            StopLiveSessionIfActive();
+        }
+
         IsWorkflowPreProcessingOnly = value == StackingWorkflowMode.PreProcessingOnly;
         IsWorkflowStackingOnly = value == StackingWorkflowMode.StackingOnly;
         IsWorkflowDirectStreamAllInOne = value == StackingWorkflowMode.DirectStreamAllInOne;
+        IsWorkflowLiveStackingMode = value == StackingWorkflowMode.LiveStacking;
 
+        OnPropertyChanged(nameof(IsWorkflowLiveStacking));
+        OnPropertyChanged(nameof(IsFileWorkflowMode));
+        OnPropertyChanged(nameof(ActiveViewerTitle));
+        OnPropertyChanged(nameof(ActiveFrameDimensionsText));
+        OnPropertyChanged(nameof(CanRemoveSelectedFile));
+        OnPropertyChanged(nameof(CanClearAllFiles));
+        OnPropertyChanged(nameof(CanNavigatePreviewFrames));
+        OnPropertyChanged(nameof(CanStartFileProcessing));
+        OnPropertyChanged(nameof(CanToggleConnectCamera));
+        ClearHoverPixelReadout();
         OnPropertyChanged(nameof(Section1Title));
         OnPropertyChanged(nameof(Section5Title));
         OnPropertyChanged(nameof(IsSection1Visible));
@@ -293,7 +325,7 @@ public partial class MainWindowViewModel
             else if (IsSection5Visible) IsSection5Expanded = true;
         }
 
-        if (IsWorkflowPreProcessingOnly)
+        if (IsWorkflowPreProcessingOnly || IsWorkflowLiveStacking)
         {
             IsAlignmentGridVisible = false;
         }
@@ -447,14 +479,39 @@ public partial class MainWindowViewModel
     [ObservableProperty] private int _selectedStackingImageFormatIndex = 0;
 
     // --- Empilement Multi-Zones & Rendu ---
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStackRetentionPercentage))]
+    [NotifyPropertyChangedFor(nameof(IsStackRetentionFrameCount))]
+    private int _selectedStackRetentionUnitIndex = 0; // 0 = Percentage, 1 = FrameCount
+
+    public bool IsStackRetentionPercentage => SelectedStackRetentionUnitIndex == 0;
+    public bool IsStackRetentionFrameCount => SelectedStackRetentionUnitIndex == 1;
+
     [ObservableProperty] private int _stackPercentage1 = 25;
     [ObservableProperty] private int _stackPercentage2 = 0;
     [ObservableProperty] private int _stackPercentage3 = 0;
+
+    [ObservableProperty] private int _stackFrameCount1 = 1000;
+    [ObservableProperty] private int _stackFrameCount2 = 0;
+    [ObservableProperty] private int _stackFrameCount3 = 0;
+
+    [ObservableProperty] private string _stackingSelectionPreviewText = string.Empty;
+
+    public bool IsBatchRetentionHintVisible => IsBatchMode && SourceFiles.Count > 1;
+
+    partial void OnSelectedStackRetentionUnitIndexChanged(int value)
+    {
+        _userSettings.Current.StackRetentionUnit = Math.Clamp(value, 0, 1);
+        _userSettings.Save();
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
+    }
 
     partial void OnStackPercentage1Changed(int value)
     {
         _userSettings.Current.StackPercentage1 = Math.Clamp(value, 0, 100);
         _userSettings.Save();
+        SyncTimelineFromActiveRetention();
         NotifyStartProcessingValidation();
     }
 
@@ -462,6 +519,7 @@ public partial class MainWindowViewModel
     {
         _userSettings.Current.StackPercentage2 = Math.Clamp(value, 0, 100);
         _userSettings.Save();
+        SyncTimelineFromActiveRetention();
         NotifyStartProcessingValidation();
     }
 
@@ -469,6 +527,37 @@ public partial class MainWindowViewModel
     {
         _userSettings.Current.StackPercentage3 = Math.Clamp(value, 0, 100);
         _userSettings.Save();
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
+    }
+
+    partial void OnStackFrameCount1Changed(int value)
+    {
+        _userSettings.Current.StackFrameCount1 = Math.Max(0, value);
+        _userSettings.Save();
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
+    }
+
+    partial void OnStackFrameCount2Changed(int value)
+    {
+        _userSettings.Current.StackFrameCount2 = Math.Max(0, value);
+        _userSettings.Save();
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
+    }
+
+    partial void OnStackFrameCount3Changed(int value)
+    {
+        _userSettings.Current.StackFrameCount3 = Math.Max(0, value);
+        _userSettings.Save();
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
+    }
+
+    partial void OnSelectedQualityLimitModeIndexChanged(int value)
+    {
+        SyncTimelineFromActiveRetention();
         NotifyStartProcessingValidation();
     }
 
@@ -487,6 +576,29 @@ public partial class MainWindowViewModel
         return list.Distinct().OrderBy(p => p).ToList();
     }
 
+    public List<int> GetActiveStackFixedFrameCounts()
+    {
+        var list = new List<int>();
+        if (StackFrameCount1 > 0) list.Add(StackFrameCount1);
+        if (StackFrameCount2 > 0) list.Add(StackFrameCount2);
+        if (StackFrameCount3 > 0) list.Add(StackFrameCount3);
+        return list.Distinct().OrderBy(c => c).ToList();
+    }
+
+    public IReadOnlyList<FrameRetentionRule> GetActiveStackRetentionRules()
+    {
+        if (IsStackRetentionFrameCount)
+        {
+            return GetActiveStackFixedFrameCounts()
+                .Select(FrameRetentionRule.FromFrameCount)
+                .ToList();
+        }
+
+        return GetActiveStackPercentages()
+            .Select(p => FrameRetentionRule.FromPercentage(Math.Clamp(p, 1, 100)))
+            .ToList();
+    }
+
 
 
     public void SyncOptionsFromUi()
@@ -495,6 +607,17 @@ public partial class MainWindowViewModel
         Options.LimitFrameRange = LimitFrameRange;
         Options.StartFrame = Math.Max(1, StartFrame);
         Options.EndFrame = Math.Max(Options.StartFrame, EndFrame);
+
+        var sourceSnapshot = SourceFiles.ToArray();
+        var fileRanges = new Dictionary<string, (int StartFrame, int EndFrame)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in sourceSnapshot)
+        {
+            if (file.SelectionIn > 0 && file.SelectionOut > 0)
+            {
+                fileRanges[file.FullPath] = (file.SelectionIn, file.SelectionOut);
+            }
+        }
+        Options.FileFrameRanges = fileRanges;
 
         Options.DarkFiles = DarkFiles.ToList();
         Options.FlatFiles = FlatFiles.ToList();
@@ -550,7 +673,8 @@ public partial class MainWindowViewModel
         Options.QualityAlgorithm = (QualityAlgorithm)Math.Clamp(SelectedQualityAlgoIndex, 0, 3);
         // En Join Mode, les vidéos sont fusionnées l'une après l'autre (ordre de la liste) : pas de réordonnancement par qualité.
         Options.QualityReorderFrames = ReorderByQuality && !IsJoinMode;
-        Options.EnableQualityLimiting = EnableQuality && LimitQualityFrames;
+        // Garantie anti-double-filtrage : la limitation qualité prétraitement n'est active qu'en PreProcessingOnly.
+        Options.EnableQualityLimiting = IsWorkflowPreProcessingOnly && EnableQuality && LimitQualityFrames;
         Options.QualityLimitingMode = SelectedQualityLimitModeIndex == 0 ? QualityLimitingType.NumberOfFrames : QualityLimitingType.PercentageOfFrames;
         Options.QualityFramesToKeep = Math.Max(1, QualityKeepValue);
         Options.EnableQualityWeighting = EnableQualityWeighting;
@@ -603,11 +727,26 @@ public partial class MainWindowViewModel
         Options.Stacking.EnablePruning = EnablePruning;
         Options.Stacking.EnableMultiScaleGrid = EnableMultiScaleGrid;
         var activePcts = GetActiveStackPercentages();
+        var activeCounts = GetActiveStackFixedFrameCounts();
+        Options.Stacking.RetentionUnit = IsStackRetentionFrameCount ? FrameRetentionUnit.FrameCount : FrameRetentionUnit.Percentage;
         Options.Stacking.StackPercentages = activePcts;
+        Options.Stacking.StackFixedFrameCounts = activeCounts;
         Options.Stacking.CustomAlignmentGrid = (!IsWorkflowPreProcessingOnly && CurrentAlignmentGrid.ActiveCount > 0)
             ? CurrentAlignmentGrid
             : null;
-        Options.Stacking.StackFrameCounts = [StackFrameCount];
+        var fileGrids = new Dictionary<string, AlignmentGrid>(StringComparer.OrdinalIgnoreCase);
+        if (!IsWorkflowPreProcessingOnly)
+        {
+            foreach (var file in sourceSnapshot)
+            {
+                if (file.CustomAlignmentGrid is { ActiveCount: > 0 } fileGrid)
+                {
+                    fileGrids[file.FullPath] = fileGrid;
+                }
+            }
+        }
+        Options.Stacking.FileAlignmentGrids = fileGrids;
+        Options.Stacking.StackFrameCounts = [];
         Options.Stacking.Drizzle = SelectedDrizzleIndex switch
         {
             1 => DrizzleScale.Drizzle15,
@@ -622,9 +761,176 @@ public partial class MainWindowViewModel
         Options.Stacking.FeatheringEnabled = FeatheringEnabled;
     }
 
+    public void LoadUiFromOptions(ProcessingOptions o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+
+        IsJoinMode = o.RunMode == ProcessingRunMode.JoinMode;
+        IsBatchMode = !IsJoinMode;
+
+        // Le nombre de frames, les images, darks, flats et plages de frames par fichier (FileFrameRanges)
+        // sont spécifiques à la session vidéo active et ne sont pas écrasés lors du chargement d'un profil.
+
+        DarkSubtractEnabled = o.DarkFrameSubtract;
+        HotPixelThreshold = Math.Clamp(o.HotPixelThreshold, 1, 255);
+        DebayerEnabled = o.DebayerEnabled;
+        SelectedBayerPatternIndex = Math.Clamp((int)o.DebayerPattern, 0, 3);
+        SelectedDebayerAlgoIndex = Math.Clamp((int)o.DebayerType, 0, 2);
+        SelectedBinningIndex = o.Binning == BinningMode.Disabled ? 0 : Math.Clamp((int)o.Binning - 1, 0, 3);
+
+        SelectedStabilisationModeIndex = Math.Clamp((int)o.StabilisationMode, 0, 2);
+        CheckObjectPresent = o.CheckPlanetObjectPresent;
+        CentreObjectInFrame = o.CentreObjectInFrame;
+        AutoThreshold = o.AutoDetectionThreshold;
+        DetectionThreshold = Math.Clamp(o.ManualDetectionThreshold, 1, 255);
+        MinObjectSizePixels = Math.Clamp(o.MinimumObjectSizePixels, 1, 1000);
+        ShowDetectedPixelsRed = o.ShowDetectedPixelsRed;
+        SelectedShadowEdgeIndex = Math.Clamp((int)o.EdgeInShadow, 0, 8);
+
+        AfbSize = o.AfbWidth > 0 ? o.AfbWidth : 64;
+
+        EnableCropping = o.EnableCropping;
+        CropWidth = Math.Max(16, o.CropWidth);
+        CropHeight = Math.Max(16, o.CropHeight);
+        CropOffsetX = o.CropOffsetX;
+        CropOffsetY = o.CropOffsetY;
+
+        InputGain = (double)o.InputGain;
+        Gamma = (double)o.Gamma;
+        HistogramStretchEnabled = o.EnableHistogramStretch;
+        HistogramStretchPercent = Math.Clamp(o.HistogramStretchWhitePointPercent, 1, 100);
+        ConvertToMono = o.ConvertToMonochrome;
+        MedianFilterEnabled = o.EnableMedianNoiseFilter;
+        SelectedRotationIndex = Math.Clamp((int)o.Rotation, 0, 3);
+        FlipHorizontal = o.FlipHorizontalX;
+        FlipVertical = o.FlipVerticalY;
+        AutoRotateAlign = o.AutoRotateAlign;
+        EnableFieldDerotation = o.EnableFieldDerotation;
+        ObserverLatitudeDegrees = o.ObserverLatitudeDegrees;
+        TargetAltitudeDegrees = o.TargetAltitudeDegrees;
+        TargetAzimuthDegrees = o.TargetAzimuthDegrees;
+        AdmissibleBlurPixels = o.AdmissibleBlurPixels;
+
+        EnableQuality = o.EnableQualityEstimation;
+        SelectedQualityAlgoIndex = Math.Clamp((int)o.QualityAlgorithm, 0, 3);
+        ReorderByQuality = o.QualityReorderFrames;
+        LimitQualityFrames = o.EnableQualityLimiting;
+        SelectedQualityLimitModeIndex = o.QualityLimitingMode == QualityLimitingType.NumberOfFrames ? 0 : 1;
+        QualityKeepValue = Math.Max(1, o.QualityFramesToKeep);
+        EnableQualityWeighting = o.EnableQualityWeighting;
+
+        AnimationForward = o.AnimationForwardPlay;
+        AnimationReverse = o.AnimationReversePlay;
+        AnimationRepeatCount = Math.Max(1, o.AnimationRepeatAllCount);
+
+        MatchInputFps = o.AviFpsSameAsInput;
+        OutputFps = Math.Max(1, o.AviFpsValue);
+        OutputSuffix = o.OutputFilenameSuffix ?? "_cassiniflow";
+        WinJuposNaming = o.GenerateWinJuposFilenames;
+        if (o.MaxCpuUsagePercent >= 10 && o.MaxCpuUsagePercent <= 100)
+        {
+            MaxCpuUsagePercent = o.MaxCpuUsagePercent;
+        }
+
+        if (o.Stacking != null)
+        {
+            SetWorkflowMode(o.Stacking.WorkflowMode switch
+            {
+                StackingWorkflowMode.StackingOnly => "stack",
+                StackingWorkflowMode.DirectStreamAllInOne => "directstream",
+                _ => "prep"
+            });
+
+            StackingStabilisationMode = o.Stacking.StabilisationMode;
+            DisableStabilisation = o.Stacking.DisableStabilisation;
+            StackingCanvasMode = o.Stacking.CanvasMode;
+            NoiseRobust = Math.Clamp(o.Stacking.NoiseRobust, 1, 8);
+            QualityScope = o.Stacking.QualityScope;
+            DoubleStackReference = o.Stacking.DoubleStackReference;
+            ReferenceFrameMode = o.Stacking.ReferenceMode;
+            ManualReferenceFrameIndex = o.Stacking.ManualReferenceFrameIndex;
+            AlignmentTileSize = Math.Clamp(o.Stacking.AlignmentTileSize, 16, 512);
+            MinBrightnessThreshold = Math.Clamp(o.Stacking.MinBrightnessThreshold, 1, 254);
+            EnablePruning = o.Stacking.EnablePruning;
+            EnableMultiScaleGrid = o.Stacking.EnableMultiScaleGrid;
+            NormalizeBrightness = o.Stacking.NormalizeBrightness;
+            NormalizeTargetPercent = Math.Clamp(o.Stacking.NormalizeTargetPercent, 10, 100);
+            CorrectAtmosphericDispersion = o.Stacking.CorrectAtmosphericDispersion;
+            SharpeningEnabled = o.Stacking.SharpeningEnabled;
+            SharpeningBlendPercent = Math.Clamp(o.Stacking.SharpeningBlendPercent, 0, 100);
+            FeatheringEnabled = o.Stacking.FeatheringEnabled;
+
+            SelectedStackRetentionUnitIndex = o.Stacking.RetentionUnit == FrameRetentionUnit.FrameCount ? 1 : 0;
+
+            if (o.Stacking.StackPercentages is { Count: > 0 } pcts)
+            {
+                StackPercentage1 = pcts.Count > 0 ? (int)Math.Round(pcts[0]) : 0;
+                StackPercentage2 = pcts.Count > 1 ? (int)Math.Round(pcts[1]) : 0;
+                StackPercentage3 = pcts.Count > 2 ? (int)Math.Round(pcts[2]) : 0;
+            }
+
+            if (o.Stacking.StackFixedFrameCounts is { Count: > 0 } counts)
+            {
+                StackFrameCount1 = counts.Count > 0 ? Math.Max(0, counts[0]) : 0;
+                StackFrameCount2 = counts.Count > 1 ? Math.Max(0, counts[1]) : 0;
+                StackFrameCount3 = counts.Count > 2 ? Math.Max(0, counts[2]) : 0;
+            }
+        }
+
+        RequestPreviewUpdate(reloadFromDisk: false);
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
+        UpdateAvailableFrames();
+    }
+
+    public event Action? RequestImportSettings;
+    public event Action? RequestExportSettings;
+
+    [RelayCommand]
+    public void TriggerImportSettings() => RequestImportSettings?.Invoke();
+
+    [RelayCommand]
+    public void TriggerExportSettings() => RequestExportSettings?.Invoke();
+
+    public async Task ImportSettingsFromFileAsync(string filePath)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(filePath))
+            {
+                throw new System.IO.FileNotFoundException($"File not found: {filePath}", filePath);
+            }
+
+            var loadedOptions = await Task.Run(() => ProfileSerializer.LoadFromFile(filePath));
+            LoadUiFromOptions(loadedOptions);
+            string msg = Loc.Format("Messages.SettingsImportedSuccess", System.IO.Path.GetFileName(filePath));
+            ConsoleLogText += $"{Environment.NewLine}✔ {msg}";
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogText += $"{Environment.NewLine}❌ {ex.Message}";
+        }
+    }
+
+    public async Task ExportSettingsToFileAsync(string filePath)
+    {
+        try
+        {
+            SyncOptionsFromUi();
+            await Task.Run(() => ProfileSerializer.SaveToFile(Options, filePath));
+            string msg = Loc.Format("Messages.SettingsExportedSuccess", System.IO.Path.GetFileName(filePath));
+            ConsoleLogText += $"{Environment.NewLine}✔ {msg}";
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogText += $"{Environment.NewLine}❌ {ex.Message}";
+        }
+    }
+
     [RelayCommand]
     public void SetWorkflowMode(string mode)
     {
+        if (!CanSwitchWorkflowMode) return;
         switch (mode.ToLowerInvariant())
         {
             case "prep":
@@ -633,6 +939,7 @@ public partial class MainWindowViewModel
                 IsWorkflowPreProcessingOnly = true;
                 IsWorkflowStackingOnly = false;
                 IsWorkflowDirectStreamAllInOne = false;
+                IsWorkflowLiveStackingMode = false;
                 break;
             case "stack":
             case "stackingonly":
@@ -645,6 +952,15 @@ public partial class MainWindowViewModel
                     SelectedStackingImageFormatIndex = 0;
                 }
                 IsWorkflowDirectStreamAllInOne = false;
+                IsWorkflowLiveStackingMode = false;
+                break;
+            case "live":
+            case "livestacking":
+                WorkflowMode = StackingWorkflowMode.LiveStacking;
+                IsWorkflowPreProcessingOnly = false;
+                IsWorkflowStackingOnly = false;
+                IsWorkflowDirectStreamAllInOne = false;
+                IsWorkflowLiveStackingMode = true;
                 break;
             case "all":
             case "directstreamallinone":
@@ -654,6 +970,7 @@ public partial class MainWindowViewModel
                 IsWorkflowPreProcessingOnly = false;
                 IsWorkflowStackingOnly = false;
                 IsWorkflowDirectStreamAllInOne = true;
+                IsWorkflowLiveStackingMode = false;
                 if (SelectedOutputFormatIndex is 0 or 1 or 2)
                 {
                     SelectedOutputFormatIndex = 5;
@@ -661,6 +978,9 @@ public partial class MainWindowViewModel
                 }
                 break;
         }
+
+        SyncTimelineFromActiveRetention();
+        NotifyStartProcessingValidation();
     }
 
     [RelayCommand]
@@ -678,12 +998,17 @@ public partial class MainWindowViewModel
 
         AstroFrame? frame = null;
 
+        int expectedCropW = CropWidth;
+        int expectedCropH = CropHeight;
+        if (SelectedRotationIndex is 1 or 2) (expectedCropW, expectedCropH) = (expectedCropH, expectedCropW);
+
         if (EnableCropping)
         {
             if (PreviewCroppedOutput && _lastProcessedPreviewFrame is not null && 
-                _lastProcessedPreviewFrame.Width == CropWidth && _lastProcessedPreviewFrame.Height == CropHeight)
+                Math.Abs(_lastProcessedPreviewFrame.Width - expectedCropW) <= 2 && 
+                Math.Abs(_lastProcessedPreviewFrame.Height - expectedCropH) <= 2)
             {
-                // La trame déjà prévisualisée est déjà parfaitement recadrée et centrée
+                // La trame déjà prévisualisée est déjà parfaitement recadrée, centrée et tournée
                 frame = _lastProcessedPreviewFrame;
             }
             else if ((_cachedPreviewResult?.Frame ?? _lastProcessedPreviewFrame) is { } baseFrame)
@@ -704,11 +1029,20 @@ public partial class MainWindowViewModel
                     CropOffsetX,
                     CropOffsetY,
                     protectBayerEvenSteps: Options.ProtectBayerPattern);
+
+                if (SelectedRotationIndex > 0 || FlipHorizontal || FlipVertical)
+                {
+                    frame = ImageProcessor.ApplyFlipAndRotation(frame, FlipHorizontal, FlipVertical, (RotationAngle)SelectedRotationIndex);
+                }
             }
         }
         else
         {
             frame = _lastProcessedPreviewFrame ?? _cachedPreviewResult?.Frame;
+            if (frame != null && frame == _cachedPreviewResult?.Frame && (SelectedRotationIndex > 0 || FlipHorizontal || FlipVertical))
+            {
+                frame = ImageProcessor.ApplyFlipAndRotation(frame, FlipHorizontal, FlipVertical, (RotationAngle)SelectedRotationIndex);
+            }
         }
 
         if (frame is null) return;

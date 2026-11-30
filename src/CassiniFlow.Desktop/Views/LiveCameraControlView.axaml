@@ -1,0 +1,479 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CassiniFlow.Desktop.ViewModels"
+             xmlns:models="using:CassiniFlow.Domain.Models"
+             xmlns:controls="using:CassiniFlow.Desktop.Controls"
+             xmlns:loc="using:CassiniFlow.Desktop.Localization"
+             x:Class="CassiniFlow.Desktop.Views.LiveCameraControlView"
+             x:DataType="vm:MainWindowViewModel">
+
+    <Grid RowDefinitions="Auto,*" Margin="4">
+        <!-- BARRE D'ONGLETS GAUCHE : CAMÉRA | CALIBRATION | MATÉRIEL -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource AppPanelSubtleBackground}"
+                BorderBrush="{DynamicResource AppBorderBrush}"
+                BorderThickness="1" CornerRadius="4" Padding="2" Margin="2,2,2,6">
+            <Grid ColumnDefinitions="*,*,*">
+                <RadioButton Grid.Column="0"
+                             Content="{loc:Tr LiveStacking.TabCamera}"
+                             IsChecked="{Binding IsLiveLeftCameraTab}"
+                             Command="{Binding SetLiveLeftTabCommand}"
+                             CommandParameter="0"
+                             GroupName="LiveLeftTabGroup"
+                             Padding="4,4" FontSize="10.5"
+                             Classes="segment-button"/>
+                <RadioButton Grid.Column="1"
+                             Content="{loc:Tr LiveStacking.TabCalibration}"
+                             IsChecked="{Binding IsLiveLeftCalibrationTab}"
+                             Command="{Binding SetLiveLeftTabCommand}"
+                             CommandParameter="1"
+                             GroupName="LiveLeftTabGroup"
+                             Padding="4,4" FontSize="10.5"
+                             Classes="segment-button"/>
+                <RadioButton Grid.Column="2"
+                             Content="{loc:Tr LiveStacking.TabHardware}"
+                             IsChecked="{Binding IsLiveLeftHardwareTab}"
+                             Command="{Binding SetLiveLeftTabCommand}"
+                             CommandParameter="2"
+                             GroupName="LiveLeftTabGroup"
+                             Padding="4,4" FontSize="10.5"
+                             Classes="segment-button"/>
+            </Grid>
+        </Border>
+
+        <!-- ONGLET 1 : CAMÉRA, VIDÉO LOCALE & CAPTEUR -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveLeftCameraTab}">
+            <StackPanel Spacing="4" Margin="2,0,4,4">
+
+                <!-- SÉLECTION CAMÉRA ZWO / VIDÉO LOCALE / SIMULATEUR -->
+                <Expander Classes="accordion-card" IsExpanded="True">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.CameraPanelTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveCamera}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SelectCamera}" Classes="label" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1"
+                                        Content="{loc:Tr LiveStacking.RefreshCameras}"
+                                        Command="{Binding RefreshLiveCamerasCommand}"
+                                        Padding="8,3"
+                                        FontSize="11"/>
+                            </Grid>
+
+                            <ComboBox ItemsSource="{Binding AvailableCameras}"
+                                      SelectedItem="{Binding SelectedCamera}"
+                                      IsEnabled="{Binding !IsLiveCameraConnected}"
+                                      HorizontalAlignment="Stretch"
+                                      FontSize="12">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:CameraDeviceInfo">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+
+                            <Grid ColumnDefinitions="Auto,6,*">
+                                <Button Grid.Column="0"
+                                        Content="{Binding ConnectCameraButtonText}"
+                                        Command="{Binding ToggleConnectCameraCommand}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        FontSize="12" Padding="10,6"/>
+
+                                <Button Grid.Column="2"
+                                        Command="{Binding ToggleStartLiveStackingCommand}"
+                                        IsEnabled="{Binding CanStartLiveStacking}"
+                                        Background="{DynamicResource AppAccent}"
+                                        Foreground="White"
+                                        FontWeight="SemiBold"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        FontSize="12" Padding="6,6">
+                                    <TextBlock Text="{Binding StartStopLiveStackingButtonText}" TextTrimming="CharacterEllipsis"/>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- SOURCE VIDÉO LOCALE -->
+                <Expander Classes="accordion-card" IsExpanded="True" IsVisible="{Binding IsSelectedCameraLocalVideo}">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.LocalVideoTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveLocalVideo}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Tr LiveStacking.SelectVideoFile}" Classes="label"/>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox Grid.Column="0" Text="{Binding LiveVideoFileName}" IsReadOnly="True" FontSize="11"/>
+                                    <Button Grid.Column="1" Content="{loc:Tr LiveStacking.BrowseFolder}" Command="{Binding BrowseLiveVideoFileCommand}" Margin="4,0,0,0" Padding="8,4" FontSize="11"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <Grid ColumnDefinitions="Auto,Auto,*,Auto" IsVisible="{Binding IsLiveStackingActive}">
+                                <Button Grid.Column="0" Content="|&lt;" Command="{Binding RewindLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoRewind}" Padding="7,4" FontSize="11" Margin="0,0,3,0"/>
+                                <Button Grid.Column="1" Content="&lt;" Command="{Binding StepBackLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoStepBack}" Padding="7,4" FontSize="11" Margin="0,0,3,0"/>
+                                <Button Grid.Column="2" Content="{Binding LiveVideoPauseButtonText}" Command="{Binding ToggleLiveVideoPauseCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12" Padding="6,4"/>
+                                <Button Grid.Column="3" Content="&gt;" Command="{Binding StepForwardLiveVideoCommand}" ToolTip.Tip="{loc:Tr LiveStacking.VideoStepForward}" Padding="7,4" FontSize="11" Margin="3,0,0,0"/>
+                            </Grid>
+                            <TextBlock Text="{Binding LiveVideoProgressText}" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource AppTextSecondary}" IsVisible="{Binding IsLiveStackingActive}"/>
+                            <Slider Minimum="0" Maximum="{Binding LiveVideoMaxFrameIndex}" Value="{Binding LiveVideoCurrentFrame}" IsVisible="{Binding IsLiveStackingActive}"/>
+
+                            <CheckBox Content="{loc:Tr LiveStacking.VideoLoop}" IsChecked="{Binding LiveVideoLoop}" FontSize="12"/>
+                            <CheckBox Content="{loc:Tr LiveStacking.VideoResetOnLoop}" IsChecked="{Binding LiveVideoResetStackOnLoop}" IsEnabled="{Binding LiveVideoLoop}" FontSize="11" Margin="14,0,0,0"/>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Tr LiveStacking.VideoSpeedMode}" Classes="label"/>
+                                <ComboBox SelectedIndex="{Binding LiveVideoSpeedModeIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedNative}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedCustom}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.VideoSpeedMax}"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4" IsVisible="{Binding IsLiveVideoCustomFpsMode}">
+                                <Grid ColumnDefinitions="*,90">
+                                    <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.VideoCustomFps}" Classes="label" VerticalAlignment="Center"/>
+                                    <controls:NumberStepper Grid.Column="1" Value="{Binding LiveVideoCustomFps}" Minimum="1" Maximum="240" Increment="5" FormatString="0"/>
+                                </Grid>
+                                <Slider Minimum="1" Maximum="120" Value="{Binding LiveVideoCustomFps}"/>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Tr LiveStacking.VideoBayerOverride}" Classes="label"/>
+                                <ComboBox SelectedIndex="{Binding LiveVideoBayerOverrideIndex}" HorizontalAlignment="Stretch" FontSize="12">
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.VideoBayerAuto}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.VideoBayerMono}"/>
+                                    <ComboBoxItem Content="RGGB"/>
+                                    <ComboBoxItem Content="BGGR"/>
+                                    <ComboBoxItem Content="GBRG"/>
+                                    <ComboBoxItem Content="GRBG"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- PARAMÈTRES D'ACQUISITION CAPTEUR CMOS -->
+                <Expander Classes="accordion-card" IsExpanded="True" IsVisible="{Binding !IsSelectedCameraLocalVideo}">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SectionCameraSensor}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveSensor}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,110">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.ExposureMs}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveExposureMs}" Minimum="0.2" Maximum="2000" Increment="1.0" FormatString="0.0"/>
+                            </Grid>
+                            <Slider Minimum="0.2" Maximum="2000" Value="{Binding LiveExposureMs}"/>
+
+                            <Grid ColumnDefinitions="*,110">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.Gain}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveGain}" Minimum="0" Maximum="600" Increment="10" FormatString="0"/>
+                            </Grid>
+                            <Slider Minimum="0" Maximum="600" Value="{Binding LiveGain}"/>
+
+                            <Grid ColumnDefinitions="*,110">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.Offset}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveOffset}" Minimum="0" Maximum="255" Increment="1" FormatString="0"/>
+                            </Grid>
+
+                            <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Tr LiveStacking.RoiResolution}" Classes="label"/>
+                                <ComboBox SelectedIndex="{Binding LiveSelectedRoiIndex}"
+                                          IsEnabled="{Binding !IsLiveCameraConnected}"
+                                          HorizontalAlignment="Stretch" FontSize="12">
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.Roi480}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.Roi640}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.Roi800}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.Roi1024}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.RoiMax}"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Tr LiveStacking.BitDepth}" Classes="label"/>
+                                <ComboBox SelectedIndex="{Binding LiveSelectedBitDepthIndex}"
+                                          IsEnabled="{Binding !IsLiveCameraConnected}"
+                                          HorizontalAlignment="Stretch" FontSize="12">
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.BitDepth8}"/>
+                                    <ComboBoxItem Content="{loc:Tr LiveStacking.BitDepth16}"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                            <Grid ColumnDefinitions="*,100">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.WhiteBalanceR}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveWhiteBalanceR}" Minimum="1" Maximum="100" Increment="1" FormatString="0"/>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,100">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.WhiteBalanceB}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveWhiteBalanceB}" Minimum="1" Maximum="100" Increment="1" FormatString="0"/>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,100">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.UsbBandwidth}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveUsbBandwidth}" Minimum="40" Maximum="100" Increment="5" FormatString="0"/>
+                            </Grid>
+
+                            <CheckBox Content="{loc:Tr LiveStacking.HighSpeedMode}" IsChecked="{Binding LiveHighSpeedMode}" FontSize="12"/>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- GESTION THERMIQUE (CAMÉRAS REFROIDIES TEC) -->
+                <Expander Classes="accordion-card" IsExpanded="False" IsVisible="{Binding IsLiveCameraCoolerSupported}">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.ThermalTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveThermal}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="7">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.CoolerOn}" IsChecked="{Binding LiveCoolerEnabled}" FontSize="12"/>
+                                <TextBlock Grid.Column="1" Text="{Binding LiveCoolerPowerText}" FontSize="11" Foreground="{DynamicResource AppBadgeFormat}" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,100" IsEnabled="{Binding LiveCoolerEnabled}">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.TargetTemp}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveTargetTempC}" Minimum="-40" Maximum="30" Increment="1" FormatString="0.0"/>
+                            </Grid>
+                            <TextBlock Text="{Binding LiveThermalStatusText}" FontSize="11" Foreground="{DynamicResource AppStatusSuccess}"/>
+                            <CheckBox Content="{loc:Tr LiveStacking.FanOn}" IsChecked="{Binding LiveFanEnabled}" FontSize="11"/>
+                            <Grid ColumnDefinitions="*,100">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.DewHeater}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveDewHeaterPercent}" Minimum="0" Maximum="100" Increment="10" FormatString="0"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- PROFILS DE CAPTURE PAR CIBLE -->
+                <Expander Classes="accordion-card" IsExpanded="False">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.CaptureProfilesTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveProfiles}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="7">
+                            <ComboBox ItemsSource="{Binding AvailableLiveProfiles}"
+                                      SelectedItem="{Binding SelectedLiveProfile}"
+                                      HorizontalAlignment="Stretch"
+                                      FontSize="11">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:LiveCaptureProfile">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Grid ColumnDefinitions="*,6,Auto">
+                                <Button Grid.Column="0" Content="{loc:Tr LiveStacking.ApplyProfile}" Command="{Binding ApplySelectedLiveProfileCommand}" FontSize="11" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                <Button Grid.Column="2" Content="{loc:Tr LiveStacking.DeleteProfile}" Command="{Binding DeleteSelectedLiveProfileCommand}" IsEnabled="{Binding CanDeleteSelectedLiveProfile}" FontSize="11" Padding="8,4"/>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,6,Auto">
+                                <TextBox Grid.Column="0" Text="{Binding NewLiveProfileName}" PlaceholderText="{loc:Tr LiveStacking.NewProfileWatermark}" FontSize="11"/>
+                                <Button Grid.Column="2" Content="{loc:Tr LiveStacking.SaveProfile}" Command="{Binding SaveCurrentLiveProfileCommand}" FontSize="11" Padding="8,4"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ONGLET 2 : CALIBRATION LIVE (DARK / FLAT / HOT-COLD / BANDING) -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveLeftCalibrationTab}">
+            <StackPanel Spacing="4" Margin="2,0,4,4">
+                <Expander Classes="accordion-card" IsExpanded="True">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SectionCalibrationMasters}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveCalibrationMasters}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.CalibrationFrameCount}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveCalibrationFrameCount}" Minimum="4" Maximum="256" Increment="4" FormatString="0"/>
+                            </Grid>
+
+                            <WrapPanel Orientation="Horizontal">
+                                <Button Content="{loc:Tr LiveStacking.CaptureDarkFrames}" Command="{Binding CaptureLiveDarkCommand}" IsEnabled="{Binding IsLiveStackingActive}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                                <Button Content="{loc:Tr LiveStacking.CaptureFlatFrames}" Command="{Binding CaptureLiveFlatCommand}" IsEnabled="{Binding IsLiveStackingActive}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                                <Button Content="{loc:Tr LiveStacking.CancelCalibrationCapture}" Command="{Binding CancelLiveCalibrationCaptureCommand}" IsVisible="{Binding LiveIsCapturingCalibration}" FontSize="11" Padding="8,4" Margin="0,0,4,4"/>
+                            </WrapPanel>
+
+                            <TextBlock Text="{Binding LiveCalibrationStatusText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppBadgeAccent}"/>
+
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.EnableLiveDark}" IsChecked="{Binding LiveEnableDarkSubtraction}" IsEnabled="{Binding LiveHasMasterDark}" FontSize="12"/>
+                                <Button Grid.Column="1" Content="{loc:Tr LiveStacking.ClearMasterDark}" Command="{Binding ClearLiveMasterDarkCommand}" IsVisible="{Binding LiveHasMasterDark}" FontSize="10" Padding="6,2"/>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Grid.Column="0" Content="{loc:Tr LiveStacking.EnableLiveFlat}" IsChecked="{Binding LiveEnableFlatDivision}" IsEnabled="{Binding LiveHasMasterFlat}" FontSize="12"/>
+                                <Button Grid.Column="1" Content="{loc:Tr LiveStacking.ClearMasterFlat}" Command="{Binding ClearLiveMasterFlatCommand}" IsVisible="{Binding LiveHasMasterFlat}" FontSize="10" Padding="6,2"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <Expander Classes="accordion-card" IsExpanded="True">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.SectionCalibrationPixels}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveCalibrationPixels}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="7">
+                            <CheckBox Content="{loc:Tr LiveStacking.RemoveHotPixels}" IsChecked="{Binding LiveRemoveHotPixels}" FontSize="12"/>
+                            <CheckBox Content="{loc:Tr LiveStacking.RemoveColdPixels}" IsChecked="{Binding LiveRemoveColdPixels}" FontSize="12"/>
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.HotColdThreshold}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveHotColdThresholdPercent}" Minimum="1" Maximum="80" Increment="5" FormatString="0"/>
+                            </Grid>
+
+                            <Separator Background="{DynamicResource AppBorderBrush}"/>
+
+                            <CheckBox Content="{loc:Tr LiveStacking.HorizontalBandingSuppression}" IsChecked="{Binding LiveEnableHorizontalBanding}" FontSize="12"/>
+                            <CheckBox Content="{loc:Tr LiveStacking.VerticalBandingSuppression}" IsChecked="{Binding LiveEnableVerticalBanding}" FontSize="12"/>
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.BandingStrength}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveBandingStrength}" Minimum="0.1" Maximum="2.0" Increment="0.1" FormatString="0.0"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ONGLET 3 : MATÉRIEL D'OBSERVATOIRE (MONTURE, FOCUSER, ROUE À FILTRES) -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsLiveLeftHardwareTab}">
+            <StackPanel Spacing="4" Margin="2,0,4,4">
+                <Button Content="{loc:Tr LiveStacking.HardwareRefresh}" Command="{Binding RefreshHardwareCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12" Padding="8,5" Margin="0,0,0,4"/>
+
+                <!-- MONTURE & FEATURE TRACKING -->
+                <Expander Classes="accordion-card" IsExpanded="True">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.HardwareMountTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveMount}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <ComboBox ItemsSource="{Binding AvailableMounts}" SelectedItem="{Binding SelectedMount}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:MountDescriptor">
+                                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding LiveMountStatusText}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AppBadgeAccent}"/>
+                                <Button Grid.Column="1" Command="{Binding ToggleMountConnectionCommand}" Content="{Binding ConnectMountButtonText}" Padding="10,4" FontSize="11"/>
+                            </Grid>
+                            <CheckBox IsChecked="{Binding LiveFeatureTrackingEnabled}" IsEnabled="{Binding IsLiveMountConnected}" FontSize="12">
+                                <TextBlock Text="{loc:Tr LiveStacking.FeatureTrackingEnable}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.FeatureTrackingDeadband}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveFeatureTrackingDeadbandPx}" Minimum="0.2" Maximum="15.0" Increment="0.2" FormatString="0.0"/>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.FeatureTrackingAggressiveness}" Classes="label"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveFeatureTrackingAggressiveness}" Minimum="0.1" Maximum="2.0" Increment="0.1" FormatString="0.0"/>
+                            </Grid>
+                            <TextBlock Text="{Binding LiveFeatureTrackingStatusText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppBadgeAccent}"/>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- FOCUSER & AUTOFOCUS V-CURVE -->
+                <Expander Classes="accordion-card" IsExpanded="True">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.HardwareFocuserTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveFocuser}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <ComboBox ItemsSource="{Binding AvailableFocusers}" SelectedItem="{Binding SelectedFocuser}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:FocuserDescriptor">
+                                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding LiveFocuserPositionText}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AppBadgeAccent}"/>
+                                <Button Grid.Column="1" Command="{Binding ToggleFocuserConnectionCommand}" Padding="10,4" FontSize="11" Content="{Binding ConnectFocuserButtonText}"/>
+                            </Grid>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Tr LiveStacking.FocuserPosition}" Classes="label"/>
+                                <Grid ColumnDefinitions="*,6,Auto">
+                                    <controls:NumberStepper Grid.Column="0" Value="{Binding LiveFocuserTargetPosition}" Minimum="0" Maximum="50000" Increment="50" FormatString="0"/>
+                                    <Button Grid.Column="2" Content="{loc:Tr LiveStacking.FocuserMove}" Command="{Binding MoveFocuserCommand}" IsEnabled="{Binding IsLiveFocuserConnected}" Padding="10,4" FontSize="11"/>
+                                </Grid>
+                            </StackPanel>
+                            <Grid ColumnDefinitions="*,90">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.FocuserStepRange}" Classes="label" VerticalAlignment="Center"/>
+                                <controls:NumberStepper Grid.Column="1" Value="{Binding LiveAutofocusStepRange}" Minimum="20" Maximum="5000" Increment="50" FormatString="0"/>
+                            </Grid>
+                            <Button Content="{loc:Tr LiveStacking.FocuserRunAutofocus}" Command="{Binding RunAutofocusVCurveCommand}" IsEnabled="{Binding CanRunAutofocus}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="12" Padding="8,5"/>
+                            <TextBlock Text="{Binding LiveAutofocusStatusText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppBadgeAccent}"/>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- ROUE À FILTRES -->
+                <Expander Classes="accordion-card" IsExpanded="True">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.HardwareFilterWheelTitle}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <controls:HelpBadge Grid.Column="1" HelpText="{loc:Tr AccordionHelp.LiveFilterWheel}" TipPlacement="Right"/>
+                        </Grid>
+                    </Expander.Header>
+                    <Border Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <ComboBox ItemsSource="{Binding AvailableFilterWheels}" SelectedItem="{Binding SelectedFilterWheel}" HorizontalAlignment="Stretch" FontSize="12">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:FilterWheelDescriptor">
+                                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding LiveFilterWheelStatusText}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AppBadgeAccent}"/>
+                                <Button Grid.Column="1" Command="{Binding ToggleFilterWheelConnectionCommand}" Padding="10,4" FontSize="11" Content="{Binding ConnectFilterWheelButtonText}"/>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,130">
+                                <TextBlock Grid.Column="0" Text="{loc:Tr LiveStacking.FilterSelect}" Classes="label" VerticalAlignment="Center"/>
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableFilterNames}" SelectedIndex="{Binding SelectedFilterSlotIndex}" IsEnabled="{Binding IsLiveFilterWheelConnected}" HorizontalAlignment="Stretch" FontSize="12"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

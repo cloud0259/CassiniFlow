@@ -9,44 +9,56 @@
         Title="{loc:Tr App.Title}"
         Width="1340" Height="820"
         MinWidth="1040" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
         Background="{DynamicResource AppWindowBackground}"
         Foreground="{DynamicResource AppTextPrimary}"
-        Icon="/Assets/cassiniflow.ico"
+        Icon="/Assets/icon_256x256.png"
         DragDrop.AllowDrop="True">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto">
 
         <!-- BARRE DE MENU ET D'ACTIONS (STYLE CassiniFlow CLASSIQUE MODERNISÉ) -->
         <Border Grid.Row="0" Background="{DynamicResource AppPanelBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1" Padding="10,5">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <Menu Grid.Column="0" VerticalAlignment="Center" IsEnabled="{Binding !IsProcessing}">
+            <Grid ColumnDefinitions="*,Auto,*">
+                <Menu Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center">
                     <MenuItem Header="{loc:Tr Menu.File}">
-                        <MenuItem Header="{loc:Tr Menu.AddFiles}" Click="OnAddVideoFilesClick" IsEnabled="{Binding CanAddFiles}"/>
-                        <MenuItem Header="{loc:Tr SourceFiles.AddCalibration}" IsEnabled="{Binding CanAddFiles}">
+                        <MenuItem Header="{loc:Tr Menu.AddFiles}" Click="OnAddVideoFilesClick" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanAddFiles}"/>
+                        <MenuItem Header="{loc:Tr SourceFiles.AddCalibration}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanAddFiles}">
                             <MenuItem Header="{loc:Tr SourceFiles.AddDarks}" Click="OnAddDarkFilesClick"/>
                             <MenuItem Header="{loc:Tr SourceFiles.AddFlats}" Click="OnAddFlatFilesClick"/>
                             <MenuItem Header="{loc:Tr SourceFiles.AddFlatDarks}" Click="OnAddFlatDarkFilesClick"/>
                             <Separator/>
                             <MenuItem Header="{loc:Tr SourceFiles.ClearCalibration}" Command="{Binding ClearAllCalibrationFilesCommand}"/>
                         </MenuItem>
-                        <MenuItem Header="{loc:Tr Menu.RemoveSelected}" Command="{Binding RemoveSelectedFileCommand}"/>
-                        <MenuItem Header="{loc:Tr Menu.ClearAll}" Command="{Binding ClearAllFilesCommand}"/>
+                        <MenuItem Header="{loc:Tr Menu.RemoveSelected}" Command="{Binding RemoveSelectedFileCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanRemoveSelectedFile}"/>
+                        <MenuItem Header="{loc:Tr Menu.ClearAll}" Command="{Binding ClearAllFilesCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanClearAllFiles}"/>
+                        <MenuItem Header="{loc:Tr LiveStacking.SelectVideoFile}" Command="{Binding BrowseLiveVideoFileCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsSelectedCameraLocalVideo}"/>
+                        <MenuItem Header="{loc:Tr LiveStacking.TakeSnapshot}" Command="{Binding TakeLiveSnapshotCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
+                        <MenuItem Header="{Binding LiveRecordSerButtonText}" Command="{Binding ToggleLiveSerRecordingCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
                         <Separator/>
-                        <MenuItem Header="{loc:Tr Menu.SelectOutputFolder}" Click="OnSelectOutputFolderClick"/>
+                        <MenuItem Header="{loc:Tr Menu.SelectOutputFolder}" Click="OnSelectOutputFolderClick" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding !IsProcessing}"/>
+                        <MenuItem Header="{loc:Tr Menu.SelectOutputFolder}" Command="{Binding BrowseLiveOutputFolderCommand}" IsVisible="{Binding IsWorkflowLiveStacking}"/>
                         <MenuItem Header="{loc:Tr Menu.OpenOutputFolder}" Command="{Binding OpenOutputFolderCommand}"/>
                         <Separator/>
                         <MenuItem Header="{loc:Tr Menu.Exit}" Click="OnExitClick"/>
                     </MenuItem>
                     <MenuItem Header="{loc:Tr Menu.Preview}">
-                        <MenuItem Header="{loc:Tr Menu.FirstFrame}" Command="{Binding FirstFrameCommand}"/>
-                        <MenuItem Header="{loc:Tr Menu.LastFrame}" Command="{Binding LastFrameCommand}"/>
+                        <MenuItem Header="{loc:Tr Menu.FirstFrame}" Command="{Binding FirstFrameCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanNavigatePreviewFrames}"/>
+                        <MenuItem Header="{loc:Tr Menu.LastFrame}" Command="{Binding LastFrameCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanNavigatePreviewFrames}"/>
+                        <MenuItem Header="{Binding PauseResumeLiveStackButtonText}" Command="{Binding ToggleLiveStackPauseCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
+                        <MenuItem Header="{loc:Tr LiveStacking.ResetStack}" Command="{Binding ResetLiveStackCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding IsLiveStackingActive}"/>
                     </MenuItem>
                     <MenuItem Header="{loc:Tr Menu.Processing}">
-                        <MenuItem Header="{loc:Tr Menu.StartProcessing}" Command="{Binding RunProcessingCommand}"/>
-                        <MenuItem Header="{loc:Tr Menu.CancelProcessing}" Command="{Binding CancelProcessingCommand}"/>
+                        <MenuItem Header="{loc:Tr Menu.StartProcessing}" Command="{Binding RunProcessingCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding CanStartFileProcessing}"/>
+                        <MenuItem Header="{loc:Tr Menu.CancelProcessing}" Command="{Binding CancelProcessingCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding IsProcessing}"/>
+                        <MenuItem Header="{Binding ConnectCameraButtonText}" Command="{Binding ToggleConnectCameraCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding CanToggleConnectCamera}"/>
+                        <MenuItem Header="{Binding StartStopLiveStackingButtonText}" Command="{Binding ToggleStartLiveStackingCommand}" IsVisible="{Binding IsWorkflowLiveStacking}" IsEnabled="{Binding CanStartLiveStacking}"/>
                     </MenuItem>
                     <MenuItem Header="{loc:Tr Menu.Settings}">
                         <MenuItem Header="{loc:Tr Menu.OpenSettings}" Click="OnOpenSettingsClick" InputGesture="Ctrl+,"/>
+                        <Separator/>
+                        <MenuItem Header="{loc:Tr Menu.ImportSettings}" Click="OnImportSettingsClick" InputGesture="Ctrl+O" IsEnabled="{Binding CanImportExportSettings}"/>
+                        <MenuItem Header="{loc:Tr Menu.ExportSettings}" Click="OnExportSettingsClick" InputGesture="Ctrl+S" IsEnabled="{Binding CanImportExportSettings}"/>
                         <Separator/>
                         <MenuItem Header="{loc:Tr Menu.Theme}">
                             <MenuItem x:Name="DarkThemeMenuItem" Header="{loc:Tr Menu.ThemeDark}" ToggleType="Radio" GroupName="AppTheme" Click="OnSetThemeDarkClick"/>
@@ -65,41 +77,59 @@
                 </Menu>
 
                 <!-- SELECTEUR DE MODE DE TRAITEMENT (SOBRE, SANS ICONES) -->
-                <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Background="{DynamicResource AppPanelSubtleBackground}"
-                        BorderBrush="{DynamicResource AppBorderBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="2"
-                        IsEnabled="{Binding !IsProcessing}">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                        <RadioButton Content="{loc:Tr Workflow.PreProcessingOnly}"
-                                     IsChecked="{Binding IsWorkflowPreProcessingOnly}"
-                                     Command="{Binding SetWorkflowModeCommand}"
-                                     CommandParameter="prep"
-                                     GroupName="WorkflowModeGroup"
-                                     Classes="segment-button"
-                                     ToolTip.Tip="{loc:Tr Workflow.PreProcessingOnlyTip}"/>
-                        <RadioButton Content="{loc:Tr Workflow.StackingOnly}"
-                                     IsChecked="{Binding IsWorkflowStackingOnly}"
-                                     Command="{Binding SetWorkflowModeCommand}"
-                                     CommandParameter="stackingonly"
-                                     GroupName="WorkflowModeGroup"
-                                     Classes="segment-button"
-                                     ToolTip.Tip="{loc:Tr Workflow.StackingOnlyTip}"/>
-                        <RadioButton Content="{loc:Tr Workflow.DirectStreamAllInOne}"
-                                     IsChecked="{Binding IsWorkflowDirectStreamAllInOne}"
-                                     Command="{Binding SetWorkflowModeCommand}"
-                                     CommandParameter="directstream"
-                                     GroupName="WorkflowModeGroup"
-                                     Classes="segment-button"
-                                     ToolTip.Tip="{loc:Tr Workflow.DirectStreamAllInOneTip}"/>
-                    </StackPanel>
-                </Border>
+                <Viewbox Grid.Column="1" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0">
+                    <Border Background="{DynamicResource AppPanelSubtleBackground}"
+                            BorderBrush="{DynamicResource AppBorderBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="2"
+                            IsEnabled="{Binding CanSwitchWorkflowMode}">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <RadioButton Content="{loc:Tr Workflow.PreProcessingOnly}"
+                                         IsChecked="{Binding IsWorkflowPreProcessingOnly}"
+                                         Command="{Binding SetWorkflowModeCommand}"
+                                         CommandParameter="prep"
+                                         GroupName="WorkflowModeGroup"
+                                         Classes="segment-button"
+                                         Padding="7,4"
+                                         ToolTip.Tip="{loc:Tr Workflow.PreProcessingOnlyTip}"/>
+                            <RadioButton Content="{loc:Tr Workflow.StackingOnly}"
+                                         IsChecked="{Binding IsWorkflowStackingOnly}"
+                                         Command="{Binding SetWorkflowModeCommand}"
+                                         CommandParameter="stackingonly"
+                                         GroupName="WorkflowModeGroup"
+                                         Classes="segment-button"
+                                         Padding="7,4"
+                                         ToolTip.Tip="{loc:Tr Workflow.StackingOnlyTip}"/>
+                            <RadioButton Content="{loc:Tr Workflow.DirectStreamAllInOne}"
+                                         IsChecked="{Binding IsWorkflowDirectStreamAllInOne}"
+                                         Command="{Binding SetWorkflowModeCommand}"
+                                         CommandParameter="directstream"
+                                         GroupName="WorkflowModeGroup"
+                                         Classes="segment-button"
+                                         Padding="7,4"
+                                         ToolTip.Tip="{loc:Tr Workflow.DirectStreamAllInOneTip}"/>
+                            <RadioButton IsChecked="{Binding IsWorkflowLiveStackingMode}"
+                                         Command="{Binding SetWorkflowModeCommand}"
+                                         CommandParameter="livestacking"
+                                         GroupName="WorkflowModeGroup"
+                                         Classes="segment-button"
+                                         Padding="7,4"
+                                         ToolTip.Tip="{loc:Tr Workflow.LiveStackingTip}">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                    <TextBlock Text="{loc:Tr Workflow.LiveStacking}" VerticalAlignment="Center"/>
+                                    <Border Background="#28FBBF24" BorderBrush="#FBBF24" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
+                                        <TextBlock Text="preview" FontSize="9" FontWeight="Bold" Foreground="#FBBF24" VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+                    </Border>
+                </Viewbox>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Content="{loc:Tr Toolbar.AddSourceFiles}" Click="OnAddVideoFilesClick" IsEnabled="{Binding CanAddFiles}" FontSize="12" Padding="10,5"/>
+                <StackPanel Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Content="{loc:Tr Toolbar.AddSourceFiles}" Click="OnAddVideoFilesClick" IsEnabled="{Binding CanAddFiles}" IsVisible="{Binding IsFileWorkflowMode}" FontSize="12" Padding="10,5"/>
                     
                     <!-- Bouton Lancer le traitement (quand inactif) -->
-                    <Button Content="{loc:Tr Toolbar.StartProcessing}" Command="{Binding RunProcessingCommand}" IsVisible="{Binding !IsProcessing}" Background="{DynamicResource AppAccent}" Foreground="White" FontWeight="SemiBold" FontSize="12" Padding="14,5"/>
+                    <Button Content="{loc:Tr Toolbar.StartProcessing}" Command="{Binding RunProcessingCommand}" IsVisible="{Binding IsFileWorkflowMode}" IsEnabled="{Binding !IsProcessing}" Background="{DynamicResource AppAccent}" Foreground="White" FontWeight="SemiBold" FontSize="12" Padding="14,5"/>
 
                     <!-- Bouton avec loader linéaire Ellipsis Bounce (quand actif) -->
                     <Button IsVisible="{Binding IsProcessing}" IsEnabled="False" Background="{DynamicResource AppAccent}" Foreground="White" Padding="16,6" ToolTip.Tip="{loc:Tr Toolbar.ProcessingInProgress}" MinWidth="90" HorizontalContentAlignment="Center">
@@ -112,23 +142,63 @@
             </Grid>
         </Border>
 
-        <!-- BANNIÈRE DE MISE À JOUR DISPONIBLE (DISCRÈTE ET FERMABLE) -->
-        <Border Grid.Row="1" Background="{DynamicResource AppAccent}" IsVisible="{Binding IsUpdateBannerVisible}" Padding="14,6" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1">
-            <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
-                    <Button Content="{loc:Tr Messages.DownloadUpdateBtn}" Command="{Binding OpenUpdateUrlCommand}" Background="White" Foreground="{DynamicResource AppAccent}" FontWeight="Bold" FontSize="11" Padding="12,4" CornerRadius="4"/>
-                    <Button Content="✕" Command="{Binding DismissUpdateBannerCommand}" Background="Transparent" Foreground="White" FontSize="12" Padding="6,2"/>
-                </StackPanel>
-                <TextBlock Text="{Binding UpdateBannerText}" Foreground="White" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-            </DockPanel>
-        </Border>
+        <!-- BANNIÈRES D'INFORMATION ET D'ERREUR (ROW 1) -->
+        <StackPanel Grid.Row="1">
+            <!-- BANNIÈRE DE MISE À JOUR DISPONIBLE (DISCRÈTE ET FERMABLE) -->
+            <Border Background="{DynamicResource AppAccent}" IsVisible="{Binding IsUpdateBannerVisible}" Padding="14,6" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                        <Button Content="{loc:Tr Messages.DownloadUpdateBtn}" Command="{Binding OpenUpdateUrlCommand}" Background="White" Foreground="{DynamicResource AppAccent}" FontWeight="Bold" FontSize="11" Padding="12,4" CornerRadius="4"/>
+                        <Button Content="✕" Command="{Binding DismissUpdateBannerCommand}" Background="Transparent" Foreground="White" FontSize="12" Padding="6,2"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding UpdateBannerText}" Foreground="White" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+
+            <!-- BANNIÈRE D'ERREUR EXPLICITE (PROÉMINENTE, ACCESSIBLE, AVEC CONSEILS DE RÉSOLUTION) -->
+            <Border Background="#2a1212" BorderBrush="#dc2626" BorderThickness="0,0,0,1"
+                    IsVisible="{Binding HasActiveError}" Padding="14,8">
+                <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                    <TextBlock Grid.Column="0" Text="⚠️" FontSize="20" VerticalAlignment="Top" Margin="0,1,10,0"/>
+                    <StackPanel Grid.Column="1" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Border Background="#dc2626" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ActiveErrorCode}" FontSize="10" FontWeight="Bold" Foreground="White"/>
+                            </Border>
+                            <TextBlock Text="{Binding ActiveErrorTitle}" FontSize="13" FontWeight="Bold" Foreground="#fca5a5" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding ActiveErrorMessage}" FontSize="12" Foreground="#fecaca" TextWrapping="Wrap"/>
+
+                        <!-- Conseil de résolution -->
+                        <Border Background="#1a1111" BorderBrush="#b91c1c" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,3,0,0"
+                                IsVisible="{Binding HasActiveErrorSuggestion}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{loc:Tr Errors.ResolutionTitle}" FontSize="11" FontWeight="Bold" Foreground="#fcd34d"/>
+                                <TextBlock Text="{Binding ActiveErrorSuggestion}" FontSize="11" Foreground="#fef3c7" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="12,0,0,0">
+                        <Button Content="{Binding ErrorCopyButtonText}" Command="{Binding CopyErrorDetailsCommand}"
+                                Background="#3b1d1d" Foreground="#fca5a5" BorderBrush="#ef4444" BorderThickness="1"
+                                FontSize="11" Padding="10,4" CornerRadius="4"/>
+                        <Button Content="✕" Command="{Binding DismissErrorCommand}"
+                                Background="Transparent" Foreground="#fca5a5" FontSize="14" Padding="6,2"
+                                ToolTip.Tip="{loc:Tr Errors.Dismiss}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
 
         <!-- ZONE PRINCIPALE : 3 VOLETS VERTICAUX CONTINUS ET SANS ESPACES VIDES -->
         <Grid Grid.Row="2" ColumnDefinitions="26*,Auto,48*,Auto,26*">
 
-            <!-- VOLET GAUCHE : SESSION & FICHIERS SOURCES -->
+            <!-- VOLET GAUCHE : SESSION & FICHIERS SOURCES OU ACQUISITION CAMÉRA LIVE -->
             <Border Grid.Column="0" MinWidth="250" MaxWidth="480" Background="{DynamicResource AppPanelBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,1,0" Padding="4" IsEnabled="{Binding !IsProcessing}">
-                <views:SourceFilesView />
+                <Grid>
+                    <views:SourceFilesView IsVisible="{Binding IsFileWorkflowMode}" />
+                    <views:LiveCameraControlView IsVisible="{Binding IsWorkflowLiveStacking}" />
+                </Grid>
             </Border>
 
             <!-- SPLITTER GAUCHE / CENTRE (Fin 2px continu) -->
@@ -144,7 +214,7 @@
                             HorizontalAlignment="{Binding TutorialHorizontalAlignment}"
                             VerticalAlignment="{Binding TutorialVerticalAlignment}"
                             Margin="{Binding TutorialMargin}"
-                            Width="390"
+                            MaxWidth="390"
                             Background="{DynamicResource AppPanelBackground}"
                             BorderBrush="{DynamicResource AppAccent}"
                             BorderThickness="2"
@@ -165,7 +235,7 @@
                                 <Button Grid.Column="2" Content="{loc:Tr Tutorial.Quit}" Command="{Binding CloseTutorialCommand}" FontSize="11" Padding="6,2" Background="Transparent" Foreground="{DynamicResource AppTextDimmed}" ToolTip.Tip="{loc:Tr Tutorial.Quit}"/>
                             </Grid>
 
-                            <TextBlock Text="{Binding TutorialStepTitle}" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource AppText}" Margin="0,2,0,0"/>
+                            <TextBlock Text="{Binding TutorialStepTitle}" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource AppTextPrimary}" Margin="0,2,0,0"/>
 
                             <Separator Background="{DynamicResource AppBorderBrush}" Margin="0,2"/>
 
@@ -185,10 +255,11 @@
             <!-- SPLITTER CENTRE / DROITE (Fin 2px continu) -->
             <GridSplitter Grid.Column="3" Width="2" Background="{DynamicResource AppBorderBrush}" ResizeDirection="Columns" />
 
-            <!-- VOLET DROIT : PIPELINE EN CARTES ACCORDÉON -->
+            <!-- VOLET DROIT : PIPELINE EN CARTES ACCORDÉON (FICHIER) OU STUDIO ONGLETS (LIVE) -->
             <Border Grid.Column="4" MinWidth="290" MaxWidth="520" Background="{DynamicResource AppPanelBackground}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1,0,0,0" Padding="4">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="6" Margin="2,2,4,4">
+                <Grid>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsFileWorkflowMode}">
+                        <StackPanel Spacing="6" Margin="2,2,4,4">
 
                         <!-- CARTE 1 : MODE DE TRAITEMENT & PRESETS (PIPP) -->
                         <Expander Classes="accordion-card" IsExpanded="{Binding IsSection1Expanded}" IsVisible="{Binding IsSection1Visible}">
@@ -198,6 +269,7 @@
                                         <TextBlock Text="{Binding Section1BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.ModePresets}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.ModePresets}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="10,8">
@@ -257,6 +329,7 @@
                                         <TextBlock Text="{Binding Section2BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.InputOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.InputOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -272,6 +345,7 @@
                                         <TextBlock Text="{Binding Section3BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.ProcessingOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.ProcessingOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -287,6 +361,7 @@
                                         <TextBlock Text="{Binding SectionDerotationBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.DerotationOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.DerotationOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -302,6 +377,7 @@
                                         <TextBlock Text="{Binding Section4BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.QualityOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.QualityOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -317,6 +393,7 @@
                                         <TextBlock Text="{Binding Section5BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.StackingRefOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.StackingRefOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="6,8">
@@ -332,6 +409,7 @@
                                         <TextBlock Text="{Binding Section6BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.AlignmentOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.AlignmentOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -347,6 +425,7 @@
                                         <TextBlock Text="{Binding Section7BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.StackingOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.StackingOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -362,6 +441,7 @@
                                         <TextBlock Text="{Binding Section8BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.AnimationOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.AnimationOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -377,6 +457,7 @@
                                         <TextBlock Text="{Binding Section9BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.OutputOptions}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.OutputOptions}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
@@ -392,14 +473,20 @@
                                         <TextBlock Text="{Binding Section10BadgeText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppBadgeFormat}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Grid.Column="1" Text="{loc:Tr Tab.DoProcessing}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    <controls:HelpBadge Grid.Column="2" HelpText="{loc:Tr AccordionHelp.DoProcessing}" TipPlacement="Left"/>
                                 </Grid>
                             </Expander.Header>
                             <Border Padding="4,6">
                                 <views:DoProcessingView />
                             </Border>
                         </Expander>
+
                         </StackPanel>
-                </ScrollViewer>
+                    </ScrollViewer>
+
+                    <!-- OPTIONS DE LIVE STACKING (MODE STUDIO À ONGLETS FIXES) -->
+                    <views:LiveStackingOptionsView IsVisible="{Binding IsWorkflowLiveStacking}" />
+                </Grid>
             </Border>
 
         </Grid>

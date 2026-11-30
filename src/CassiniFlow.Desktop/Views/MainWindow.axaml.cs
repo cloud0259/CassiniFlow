@@ -29,10 +29,29 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
 
         Loaded += (_, _) => UpdateMenuCheckStates();
+        Closing += (_, _) =>
+        {
+            if (DataContext is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        };
         Opened += (_, _) =>
         {
             ApplyLanguage();
             UpdateMenuCheckStates();
+
+            // Force la fenêtre au premier plan lors du lancement depuis un terminal ou raccourci
+            try
+            {
+                Topmost = true;
+                Topmost = false;
+                Activate();
+                Focus();
+            }
+            catch
+            {
+            }
 
             // Démarrage automatique du didacticiel au premier lancement
             if (DataContext is MainWindowViewModel vm && !vm.HasSeenTutorial)
@@ -46,6 +65,11 @@ public partial class MainWindow : Window
             if (DataContext is MainWindowViewModel vm)
             {
                 vm.RequestOpenSettings += OpenSettingsDialog;
+                vm.RequestImportSettings += () => OnImportSettingsClick(null, null!);
+                vm.RequestExportSettings += () => OnExportSettingsClick(null, null!);
+                vm.RequestOpenFrameComparator += OpenFrameComparatorDialog;
+                vm.RequestSelectLiveOutputFolder += OnSelectLiveOutputFolderClick;
+                vm.RequestSelectLiveVideoFile += OnSelectLiveVideoFileClick;
             }
         };
 
@@ -54,6 +78,7 @@ public partial class MainWindow : Window
         {
             Loc.LocalizeTree(this);
             UpdateMenuCheckStates();
+            (DataContext as MainWindowViewModel)?.RefreshLocalizedTexts();
         };
 
         UpdateMenuCheckStates();
@@ -115,6 +140,65 @@ public partial class MainWindow : Window
         settingsWin.ShowDialog(this);
     }
 
+    private async void OnImportSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || vm.IsProcessing) return;
+
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = Loc.Get("Dialogs.ImportSettingsTitle"),
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new Avalonia.Platform.Storage.FilePickerFileType(Loc.Get("Dialogs.FilterSettingsFiles"))
+                {
+                    Patterns = ["*.cfset", "*.json", "*.pof"]
+                },
+                Avalonia.Platform.Storage.FilePickerFileTypes.All
+            ]
+        });
+
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path && !string.IsNullOrWhiteSpace(path))
+        {
+            await vm.ImportSettingsFromFileAsync(path);
+        }
+    }
+
+    private async void OnExportSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = Loc.Get("Dialogs.ExportSettingsTitle"),
+            DefaultExtension = "cfset",
+            SuggestedFileName = "cassiniflow_preset.cfset",
+            FileTypeChoices =
+            [
+                new Avalonia.Platform.Storage.FilePickerFileType("CassiniFlow Preset (*.cfset)") { Patterns = ["*.cfset"] },
+                new Avalonia.Platform.Storage.FilePickerFileType("JSON Settings (*.json)") { Patterns = ["*.json"] },
+                new Avalonia.Platform.Storage.FilePickerFileType("CassiniFlow Options File (*.pof)") { Patterns = ["*.pof"] }
+            ]
+        });
+
+        if (file?.TryGetLocalPath() is { } path && !string.IsNullOrWhiteSpace(path))
+        {
+            await vm.ExportSettingsToFileAsync(path);
+        }
+    }
+
+    private void OpenFrameComparatorDialog()
+    {
+        if (DataContext is MainWindowViewModel vm && vm.StackedComparisonItems.Count > 0)
+        {
+            var comparatorWin = new FrameComparatorWindow
+            {
+                DataContext = new FrameComparatorViewModel(vm.StackedComparisonItems)
+            };
+            comparatorWin.ShowDialog(this);
+        }
+    }
+
     private void OnSetLanguageFrenchClick(object? sender, RoutedEventArgs e)
     {
         Loc.SetLanguage(AppLanguage.French);
@@ -158,7 +242,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        e.DragEffects = e.Data.Contains(DataFormats.Files)
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File)
             ? DragDropEffects.Copy
             : DragDropEffects.None;
     }
@@ -167,7 +251,7 @@ public partial class MainWindow : Window
     {
         if (DataContext is not MainWindowViewModel vm || vm.IsProcessing || vm.IsLoadingFiles || vm.IsMeasuringPlanetSizes) return;
 
-        var files = e.Data.GetFiles();
+        var files = e.DataTransfer.TryGetFiles();
         if (files is null) return;
 
         var localPaths = files
@@ -178,6 +262,12 @@ public partial class MainWindow : Window
 
         if (localPaths.Count > 0)
         {
+            if (vm.IsWorkflowLiveStacking)
+            {
+                vm.LoadLiveVideoFile(localPaths[0]);
+                return;
+            }
+
             switch (vm.SelectedSourceFileTabIndex)
             {
                 case 1:
@@ -286,6 +376,54 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(path))
             {
                 vm.CustomOutputDirectory = path;
+            }
+        }
+    }
+
+    private async void OnSelectLiveOutputFolderClick()
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = Loc.Get("LiveStacking.SelectOutputFolderTitle"),
+            AllowMultiple = false
+        });
+
+        if (folders.Count > 0)
+        {
+            string? path = folders[0].TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                vm.LiveOutputDirectory = path;
+            }
+        }
+    }
+
+    private async void OnSelectLiveVideoFileClick()
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Loc.Get("LiveStacking.SelectVideoDialogTitle"),
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(Loc.Get("Dialogs.FilterVideosAndImages"))
+                {
+                    Patterns = ["*.ser", "*.avi", "*.mp4", "*.mov", "*.mkv", "*.wmv", "*.webm"]
+                },
+                FilePickerFileTypes.All
+            ]
+        });
+
+        if (files.Count > 0)
+        {
+            string? path = files[0].TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                vm.LoadLiveVideoFile(path);
             }
         }
     }
